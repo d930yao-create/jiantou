@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- v1.6.1 2026-12-11 熱修：低庫存自動彈窗的監看移到 menuSettings 定義之後（v1.6 放在前面會提早讀取尚未建立的 menuSettings，造成整個後台空白打不開） -->
+<!-- v2.7 2026-12-11 修改：搜尋移到已出餐區（拿掉頂部搜尋列與下方全域搜尋重複；已出餐快搜只找叫號過／已取餐，輸入號碼展開並高亮） -->
 <!-- v2.6 2026-12-11 修改：分店模式（MARKET_CONFIG.branchMode=true 時資料讀寫 branches/A|B、後台可切換分店、QR 連結帶 branch 參數；未開啟時與單店版相同） -->
 <!-- v2.5 2026-12-11 修改：復原誤按（整張取消退款未完成前可復原、叫錯了回製作中；已取餐用再叫、作廢不復原）；待結帳折扣（折金額或打折，顯示應收，明細與營收照折扣後計算） -->
 <!-- v2.4 2026-12-11 修改：已出餐區未確認取餐在上、已取餐收納沉底；已出餐卡片收成小長條（快速確認已取餐按鈕，點長條展開）；搜尋取餐號碼（數字鍵盤）跳到訂單並高亮；客人自己確認取餐時後台顯示「客人自己確認取餐」、叫號號碼自動清除 -->
@@ -137,11 +138,6 @@
             </button>
         </header>
 
-        <div class="flex items-center gap-2 px-2.5 sm:px-4 py-1.5 bg-white border-b border-stone-100 flex-shrink-0">
-            <span class="material-icons-round text-stone-400 text-lg">search</span>
-            <input v-model="orderSearchNumber" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="輸入取餐號碼找訂單" class="flex-1 min-w-0 bg-stone-50 border border-stone-200 rounded-full px-3 py-1.5 text-sm outline-none focus:border-primary" @keyup.enter="searchOrderByNumber">
-            <button @click="searchOrderByNumber" class="px-3 py-1.5 rounded-full bg-stone-800 text-white text-xs font-bold flex-shrink-0">找訂單</button>
-        </div>
 
         <nav class="flex lg:hidden bg-stone-100 p-1 gap-1 border-b border-stone-200 flex-shrink-0 overflow-x-auto nav-scrollbar">
             <button @click="currentTab='pending'" class="flex-shrink-0 px-3 py-2 rounded-full text-sm font-bold transition-colors" :class="currentTab==='pending' ? 'bg-white shadow text-stone-800' : 'text-stone-400'">待結帳 ({{ pendingOrders.length }})<span v-if="cancelRequestedOrders.length" class="ml-1 text-amber-600">· 取消 {{ cancelRequestedOrders.length }}</span></button>
@@ -429,6 +425,10 @@
             <section v-show="currentTab === 'history' || isDesktop" class="flex-1 min-w-[220px] bg-white rounded-xl shadow-sm flex flex-col border-t-4 border-stone-300 overflow-hidden min-h-0 lg:flex">
                 <header class="p-2 bg-stone-200 text-stone-600 text-xs flex-shrink-0">
                     <div class="flex justify-between items-center"><span class="font-bold">訂單紀錄</span><span class="bg-stone-300 px-2 rounded-full">{{ historyOrders.length }}</span></div>
+                    <div class="flex items-center gap-1.5 mt-1.5">
+                        <input v-model="orderSearchNumber" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="輸入號碼找已出餐訂單" class="flex-1 min-w-0 bg-white border border-stone-300 rounded-full px-3 py-1.5 text-sm outline-none focus:border-primary" @keyup.enter="searchOrderByNumber">
+                        <button @click="searchOrderByNumber" class="px-3 py-1.5 rounded-full bg-stone-800 text-white text-xs font-bold flex-shrink-0">找訂單</button>
+                    </div>
                 </header>
                 <div class="flex-1 overflow-y-auto p-2 space-y-2 bg-stone-50/50">
                     <article v-for="order in historyOrders" :key="order.key" :id="'order-' + order.key" class="p-3 bg-white rounded-xl border border-stone-200 shadow-sm text-sm" :class="highlightedOrderKey === order.key ? 'ring-4 ring-amber-400' : ''">
@@ -1725,14 +1725,12 @@ const moveCategoryDown = (idx) => {
             const searchOrderByNumber = () => {
                 const num = String(orderSearchNumber.value || '').trim();
                 if (!num) { alert('請先輸入取餐號碼。'); return; }
-                const priority = { pending: 0, paid: 1, cancel_requested: 1, done: 2, archived: 3 };
+                const priority = { done: 0, archived: 1 };
                 const matches = filteredOrders.value.filter(o => String(o.number) === num && priority[o.status] !== undefined)
                     .sort((a, b) => (priority[a.status] - priority[b.status]) || ((b.createdAt || 0) - (a.createdAt || 0)));
-                if (!matches.length) { alert(`找不到 #${num} 這張訂單，請確認號碼。`); return; }
+                if (!matches.length) { alert(`已出餐裡找不到 #${num}，這張可能還沒叫號。查全部訂單請用下面「搜尋訂單」。`); return; }
                 const target = matches[0];
-                if (target.status === 'pending') currentTab.value = 'pending';
-                else if (target.status === 'paid' || target.status === 'cancel_requested') currentTab.value = 'processing';
-                else { currentTab.value = 'history'; expandedHistoryOrders.value[target.key] = true; }
+                currentTab.value = 'history'; expandedHistoryOrders.value[target.key] = true;
                 highlightedOrderKey.value = target.key;
                 if (highlightTimer) clearTimeout(highlightTimer);
                 highlightTimer = setTimeout(() => { highlightedOrderKey.value = null; }, 3000);
