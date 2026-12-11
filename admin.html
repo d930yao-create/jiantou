@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- v1.6.1 2026-12-11 熱修：低庫存自動彈窗的監看移到 menuSettings 定義之後（v1.6 放在前面會提早讀取尚未建立的 menuSettings，造成整個後台空白打不開） -->
+<!-- v2.12 2026-12-12 修改：製作中出餐區移到加點單下方、結帳附加服務上方，預設收合 -->
 <!-- v2.11 2026-12-11 修改：修分店模式圖片庫讀取路徑（原本讀根目錄、上傳寫 branches/，尖頭上傳後看不到） -->
 <!-- v2.10 2026-12-11 修改：圖片庫上傳按鈕修 iPhone Safari 點了沒反應（hidden 改 sr-only）、上傳失敗跳提醒 -->
 <!-- v2.9 2026-12-11 修改：待結帳加點改圖示圓鈕、折扣移到備註列右邊並顯示總額，收款列一列塞得下小手機 -->
@@ -312,24 +313,6 @@
                                                             </div>
                                 </div>
                             </div>
-                            <div v-if="(order.items || []).some(item => getServedItemQty(item) > 0)" class="mt-2 border border-emerald-100 rounded-lg bg-emerald-50/50 overflow-hidden" @click.stop>
-                                <button @click="expandedServedItems[order.key] = !expandedServedItems[order.key]" class="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-emerald-800">
-                                    <span>出餐區・已出 {{ (order.items || []).reduce((sum, item) => sum + getServedItemQty(item), 0) }} 份</span>
-                                    <span class="material-icons-round text-base">{{ expandedServedItems[order.key] ? 'expand_less' : 'expand_more' }}</span>
-                                </button>
-                                <div v-if="expandedServedItems[order.key]" class="px-2 pb-2 space-y-1">
-                                    <div v-for="(item, servedIndex) in (order.items || [])" :key="item.uid || servedIndex" v-show="getServedItemQty(item) > 0" class="flex items-center justify-between gap-2 bg-white rounded-md border border-emerald-100 px-2 py-1.5">
-                                        <div class="min-w-0 text-xs text-stone-600">
-                                            <span class="line-through">{{ item.name }}</span>
-                                            <span class="ml-1 text-emerald-700 font-bold">已出 {{ getServedItemQty(item) }} 份</span>
-                                            <span v-if="item.options && item.options.length" class="block text-[10px] text-stone-400">{{ item.options.join(', ') }}</span>
-                                        </div>
-                                        <button v-if="!order.cancelAllRequested && order.status !== 'cancel_requested'" @click="changeItemServed(order, servedIndex, -1, item)" class="flex-shrink-0 px-2.5 py-1.5 rounded-full bg-white border border-emerald-200 text-emerald-800 text-[11px] font-bold">復原一份</button>
-                                    </div>
-                                </div>
-                            </div>
-                            <div v-for="addon in getAddonPayments(order)" :key="addon.key" @click.stop class="mt-1.5 p-2 rounded-lg bg-rose-50/70 border border-rose-100">
-                                <div class="flex flex-wrap justify-between items-center gap-1 mb-1.5">
                                     <div class="flex items-baseline gap-2"><span class="font-bold text-xs">＋ 加點單</span><span class="text-[10px] text-stone-400">{{ addon.timeString || '' }}</span></div>
                                     <span class="text-[10px] px-2 py-0.5 rounded-full font-bold" :class="addon.paymentMethod === 'LINE Pay' ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-100 text-stone-600'">{{ addon.paymentMethod || '現金' }}</span>
                                 </div>
@@ -353,6 +336,24 @@
                                 </div>
                                 <div v-for="(opt, idx) in (addon.checkoutOptions || [])" :key="'ao'+idx" class="flex justify-between text-xs text-stone-400"><span>{{ opt.name }}</span><span>×1</span></div>
                             </div>
+                            <div v-if="(order.items || []).some(item => getServedItemQty(item) > 0)" class="mt-2 border border-emerald-100 rounded-lg bg-emerald-50/50 overflow-hidden" @click.stop>
+                                <button @click="expandedServedItems[order.key] = !expandedServedItems[order.key]" class="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-emerald-800">
+                                    <span>出餐區・已出 {{ (order.items || []).reduce((sum, item) => sum + getServedItemQty(item), 0) }} 份</span>
+                                    <span class="material-icons-round text-base">{{ expandedServedItems[order.key] ? 'expand_less' : 'expand_more' }}</span>
+                                </button>
+                                <div v-if="expandedServedItems[order.key]" class="px-2 pb-2 space-y-1">
+                                    <div v-for="(item, servedIndex) in (order.items || [])" :key="item.uid || servedIndex" v-show="getServedItemQty(item) > 0" class="flex items-center justify-between gap-2 bg-white rounded-md border border-emerald-100 px-2 py-1.5">
+                                        <div class="min-w-0 text-xs text-stone-600">
+                                            <span class="line-through">{{ item.name }}</span>
+                                            <span class="ml-1 text-emerald-700 font-bold">已出 {{ getServedItemQty(item) }} 份</span>
+                                            <span v-if="item.options && item.options.length" class="block text-[10px] text-stone-400">{{ item.options.join(', ') }}</span>
+                                        </div>
+                                        <button v-if="!order.cancelAllRequested && order.status !== 'cancel_requested'" @click="changeItemServed(order, servedIndex, -1, item)" class="flex-shrink-0 px-2.5 py-1.5 rounded-full bg-white border border-emerald-200 text-emerald-800 text-[11px] font-bold">復原一份</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div v-for="addon in getAddonPayments(order)" :key="addon.key" @click.stop class="mt-1.5 p-2 rounded-lg bg-rose-50/70 border border-rose-100">
+                                <div class="flex flex-wrap justify-between items-center gap-1 mb-1.5">
                             <div v-if="order.checkoutOptions && order.checkoutOptions.length > 0" class="mt-1 space-y-0.5">
                                 <div v-for="(opt, oIdx) in order.checkoutOptions" :key="'popt'+oIdx" class="flex justify-between items-center px-2 py-1 rounded-md border bg-stone-50/80 border-stone-100">
                                     <div class="flex flex-col min-w-0 flex-1 pr-2">
