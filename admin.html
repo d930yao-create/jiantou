@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- v1.6.1 2026-12-11 熱修：低庫存自動彈窗的監看移到 menuSettings 定義之後（v1.6 放在前面會提早讀取尚未建立的 menuSettings，造成整個後台空白打不開） -->
+<!-- v2.11 2026-12-11 修改：修分店模式圖片庫讀取路徑（原本讀根目錄、上傳寫 branches/，尖頭上傳後看不到） -->
 <!-- v2.10 2026-12-11 修改：圖片庫上傳按鈕修 iPhone Safari 點了沒反應（hidden 改 sr-only）、上傳失敗跳提醒 -->
 <!-- v2.9 2026-12-11 修改：待結帳加點改圖示圓鈕、折扣移到備註列右邊並顯示總額，收款列一列塞得下小手機 -->
 <!-- v2.8 2026-12-11 修改：待結帳收款列瘦身（間距與按鈕縮小、文字不換行）；圖片庫可直接上傳照片（手機選圖自動壓縮至 800px 存入，保留貼網址）；修分店模式圖片庫寫入路徑 -->
@@ -1999,7 +2000,7 @@ const moveCategoryDown = (idx) => {
                             checkMonthlyArchive();
                         });
                         
-                        onValue(rawDbRef(db, 'sharedImageLibrary'), s => {
+                        onValue(dbRef(db, 'sharedImageLibrary'), s => {
                             const data = s.val() || [];
                             sharedImageLibrary.value = Array.isArray(data) ? data.filter(Boolean) : Object.values(data).filter(Boolean);
                         });
