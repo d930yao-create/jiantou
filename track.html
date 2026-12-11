@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <!-- v1.5 2026-12-11 修改：分店模式（branchMode 時讀 branches/A|B） -->
+    <!-- v1.4 2026-12-11 修改：提醒詞改白話（已取餐結案→已經取餐完成了、待付款→還沒付款、櫃檯→櫃台統一） -->
+    <!-- v1.3 2026-12-11 修改：拿掉手動輸入／更換號碼追蹤，掃 QR 是哪一單就只看哪一單；沒帶單號進來時只提示掃 QR -->
+    <!-- v1.2 2026-12-11 修改：預定單不顯示延遲；掃 QR 查詢已取消／已取餐的單號也會顯示結果，不再只說沒有這個號碼 -->
+<!-- v1.1 2026-12-11 修改：整單取消待退款時顯示已取消・退款處理中（effectiveStatus 判斷 cancelAllRequested），不再顯示製作中；取餐時間在該狀態隱藏 -->
+    <title>未命名商店｜單號追蹤</title>
+    
+    <script>
+        // 與主點餐頁共用同一組 Firebase 設定
+        window.MARKET_CONFIG = {
+            branchMode: true,
+            shopName: "尖頭油飯", 
+            firebase: {
+  apiKey: "AIzaSyCrXoKUHMvQ8LMr_YuaQYTWEdLfWFYeLYY",
+  authDomain: "jiantou-000rlhad.firebaseapp.com",
+  databaseURL: "https://jiantou-000rlhad-default-rtdb.firebaseio.com",
+  projectId: "jiantou-000rlhad",
+  messagingSenderId: "435285773521",
+  appId: "1:435285773521:web:d6ce66a7d35bf3bbd049f0"
+            }
+        };
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&display=swap');
+        :root {
+            --color-primary: #9E5A5A;
+            --color-primary-dark: #7f4141;
+            --color-primary-light: #d5aaaa;
+            --color-primary-soft: #f5eaea;
+            --color-accent: #a66d4d;
+            --color-primary-contrast: #ffffff;
+        }
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #FDFBF7; font-weight: 500; }
+        .serif { font-family: 'Noto Serif TC', serif; }
+        .text-brick { color: var(--color-primary); }
+        .bg-brick { background-color: var(--color-primary); }
+        .border-brick { border-color: var(--color-primary); }
+        .status-paid { background-color: var(--color-primary-light); color: var(--color-primary-contrast); }
+        .status-done { background-color: var(--color-primary-soft); color: var(--color-primary-dark); }
+        .progress-step-active { background-color: var(--color-primary); color: #fff; }
+        .progress-step-done { background-color: var(--color-primary-soft); color: var(--color-primary-dark); }
+        .bg-theme-soft { background-color: var(--color-primary-soft); }
+        .text-theme-dark { color: var(--color-primary-dark); }
+        [v-cloak] { display: none !important; }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-thumb { background: #E5E7EB; border-radius: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    </style>
+</head>
+<body class="text-stone-700 min-h-[100dvh] flex flex-col select-none">
+
+<div id="app" v-cloak class="flex-1 flex flex-col relative">
+
+    <!-- 斷線提示 -->
+    <div v-if="!isConnected" class="bg-orange-500 text-white text-xs py-2 text-center font-bold z-[100] w-full sticky top-0 shadow-md">
+        網路連線不穩，叫號狀態可能無法即時更新 🛰️
+    </div>
+
+    <audio id="pickupSound" src="https://www.soundjay.com/buttons/sounds/beep-07.mp3" preload="auto"></audio>
+
+    <main class="flex-1 w-full max-w-md mx-auto flex flex-col px-4 py-8">
+
+        <!-- 品牌識別與營業狀態 -->
+        <header class="flex flex-col items-center text-center mb-6 animate-[fadeIn_0.4s_ease-out]">
+            <div v-if="brandInfo.logo" class="w-24 h-24 flex items-center justify-center mx-auto mb-3">
+                <img :src="brandInfo.logo" :alt="brandInfo.name" class="w-full h-full object-contain rounded-full shadow-sm">
+            </div>
+
+            <h1 class="text-3xl font-bold text-stone-800 tracking-wide serif mb-1.5">
+                {{ brandInfo.name || '單號追蹤' }}
+            </h1>
+            <p v-if="brandInfo.slogan" class="text-xs text-brick tracking-[0.2em] font-bold uppercase">
+                {{ brandInfo.slogan }}
+            </p>
+
+            <div class="flex flex-wrap items-center justify-center gap-2.5 mt-4">
+                <span v-if="shopIsOpen" class="status-done px-4 h-9 flex items-center justify-center rounded-full text-xs font-bold border border-[#D8B99A] shadow-xs">
+                    ● 營業中
+                </span>
+                <span v-else class="bg-stone-200 text-stone-500 px-4 h-9 flex items-center justify-center rounded-full text-xs font-bold border border-stone-300 shadow-xs">
+                    ● 休息中
+                </span>
+
+                <a v-if="brandInfo.ig" :href="brandInfo.ig" target="_blank" rel="noopener" class="px-4 h-9 bg-stone-100 border border-stone-200 rounded-full flex items-center justify-center text-stone-500 hover:text-stone-800 transition-colors shadow-xs active:scale-95">
+                    <span class="font-bold text-xs">INSTAGRAM</span>
+                </a>
+                <a v-if="brandInfo.line" :href="brandInfo.line" target="_blank" rel="noopener" class="px-4 h-9 bg-stone-100 border border-stone-200 rounded-full flex items-center justify-center text-stone-500 hover:text-stone-800 transition-colors shadow-xs active:scale-95">
+                    <span class="font-bold text-xs">LINE</span>
+                </a>
+            </div>
+        </header>
+
+        <!-- 店內公告（與點餐頁同步） -->
+        <section v-if="marqueeData.text" class="w-full bg-red-50/90 border border-red-100 text-stone-700 text-sm mb-5 rounded-2xl shadow-sm overflow-hidden transition-all duration-300 animate-[slideUp_0.3s_ease-out]">
+            <div class="flex justify-between items-center px-3.5 py-1.5 border-b border-red-100/60 bg-red-100/30">
+                <span class="text-xs font-bold text-brick flex items-center gap-1">
+                    <span class="material-icons-round text-sm">campaign</span> 店內公告
+                </span>
+                <button @click="isAnnounceExpanded = !isAnnounceExpanded" class="text-[11px] text-brick hover:text-red-900 font-bold flex items-center gap-1 bg-white/90 px-2.5 py-0.5 rounded-full border border-red-200 shadow-xs active:scale-95 transition-all">
+                    <span class="material-icons-round text-[13px] text-brick/80">unfold_more</span>
+                    <span>{{ isAnnounceExpanded ? '收合' : '展開全文' }}</span>
+                </button>
+            </div>
+            <div class="px-3.5 py-2 overflow-y-auto transition-all duration-300 text-left" :class="isAnnounceExpanded ? 'max-h-[45vh]' : 'max-h-14'">
+                <p class="whitespace-pre-line leading-relaxed text-stone-700 font-medium text-xs sm:text-sm tracking-wide">
+                    {{ marqueeData.text }}
+                </p>
+            </div>
+        </section>
+
+        <!-- 狀態一：沒有帶單號進來（不提供手動輸入／更換號碼） -->
+        <section v-if="!trackedNumber" class="bg-white rounded-3xl p-6 shadow-sm border border-stone-100 animate-[slideUp_0.35s_ease-out]">
+            <div class="text-center py-6">
+                <span class="material-icons-round text-6xl text-stone-300 mb-3">qr_code_scanner</span>
+                <h2 class="text-2xl font-bold text-stone-800 serif">請掃描訂單 QR Code</h2>
+                <p class="text-stone-400 text-sm mt-2 leading-relaxed">掃描櫃台提供的 QR Code，<br>就能查看您的取餐進度。</p>
+                <p v-if="trackError" class="text-brick text-xs font-bold text-center mt-4">
+                    {{ trackError }}
+                </p>
+            </div>
+        </section>
+
+        <!-- 狀態二：正在追蹤指定單號 -->
+        <section v-else class="bg-white rounded-3xl p-6 shadow-md border border-brick/30 animate-[slideUp_0.35s_ease-out]">
+            <div class="flex justify-between items-start mb-5">
+                <div>
+                    <p class="text-xs text-stone-400 uppercase tracking-widest mb-1">YOUR NUMBER</p>
+                    <h2 class="text-6xl font-bold text-stone-800 serif">#{{ trackedNumber }}</h2>
+                </div>
+                <span
+                    v-if="!trackedOrderEnded"
+                    class="px-3.5 py-1.5 rounded-full text-xs font-bold shadow-xs"
+                    :class="isOrderReady ? 'status-done animate-pulse' : 'bg-stone-100 text-stone-600'">
+                    {{ isOrderReady ? '可取餐' : '追蹤中' }}
+                </span>
+            </div>
+
+            <!-- 已結案或已取消提示（分開顯示，避免客人搞混） -->
+            <div v-if="trackedOrderEnded" class="rounded-2xl bg-stone-100 text-stone-700 p-5 text-center mb-5">
+                <span class="material-icons-round text-4xl text-stone-400 mb-1">{{ trackedOrder?.status === 'cancelled' ? 'cancel' : 'check_circle' }}</span>
+                <p class="text-lg font-bold">{{ trackedOrder?.status === 'cancelled' ? '訂單已取消' : (trackedOrder?.status === 'archived' ? '這張單已經取餐完成了' : '這張單已經結束了（已取餐或已取消）') }}</p>
+                <p class="text-xs text-stone-500 mt-1">如有疑問請洽詢現場服務人員，或查詢其他號碼。</p>
+            </div>
+
+            <!-- 即時進度卡片 -->
+            <template v-else>
+                <div class="mb-5 rounded-2xl border border-stone-100 bg-white p-4 shadow-xs">
+                    <div class="rounded-xl p-4 text-center mb-4" :class="getStatusPanelClass(effectiveStatus)">
+                        <span class="material-icons-round text-3xl mb-1">{{ getStatusIcon(effectiveStatus) }}</span>
+                        <p class="text-xl font-bold">{{ getStatusText(effectiveStatus) }}</p>
+                        <p class="text-xs mt-1 opacity-80">{{ getStatusDescription(effectiveStatus) }}</p>
+                    </div>
+
+                    <p class="text-xs font-bold text-stone-400 tracking-widest mb-3">訂單進度</p>
+                    <div class="grid grid-cols-4 gap-1">
+                        <div v-for="(step, idx) in progressSteps" :key="step.label" class="text-center min-w-0">
+                            <div class="flex items-center mb-2">
+                                <div class="h-1 flex-1 rounded-full" :class="idx === 0 ? 'bg-transparent' : (getProgressStep(effectiveStatus) >= idx ? 'bg-[#C28D69]' : 'bg-stone-100')"></div>
+                                <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0" :class="getProgressStep(effectiveStatus) > idx ? 'progress-step-done' : (getProgressStep(effectiveStatus) === idx ? 'progress-step-active' : 'bg-stone-100 text-stone-400')">
+                                    <span class="material-icons-round text-sm">{{ getProgressStep(effectiveStatus) > idx ? 'check' : step.icon }}</span>
+                                </div>
+                                <div class="h-1 flex-1 rounded-full" :class="idx === 3 ? 'bg-transparent' : (getProgressStep(effectiveStatus) > idx ? 'bg-[#C28D69]' : 'bg-stone-100')"></div>
+                            </div>
+                            <p class="text-[10px] leading-tight" :class="getProgressStep(effectiveStatus) >= idx ? 'font-bold text-stone-700' : 'text-stone-400'">{{ step.label }}</p>
+                        </div>
+                    </div>
+
+                    <!-- 預計取餐時間（若有開啟） -->
+                    <div v-if="waitSettings.showEstimatedWait && trackedOrder?.estimatedPickupAt && !isOrderReady && effectiveStatus !== 'cancelled_pending'" class="mt-4 p-3 rounded-xl bg-amber-50 border border-amber-100 text-center">
+                        <template v-if="!trackedOrder.isScheduledOrder && !trackedOrder.scheduledWasPromoted && Number(trackedOrder.estimatedPickupAt) > Number(trackedOrder.originalPickupAt || trackedOrder.estimatedPickupAt)">
+                            <p class="text-[10px] text-stone-500 font-bold">原預計取餐時間</p>
+                            <p class="text-sm font-bold text-stone-500 line-through">{{ formatPickupTime(trackedOrder.originalPickupAt) }}</p>
+                            <p class="text-[10px] text-amber-700 font-bold mt-2">最新預計取餐時間</p>
+                            <p class="text-xl font-bold text-amber-900">{{ formatPickupTime(trackedOrder.estimatedPickupAt) }}</p>
+                            <p class="text-xs font-bold text-orange-700 mt-1">
+                                延遲 {{ Math.max(1, Math.round((Number(trackedOrder.estimatedPickupAt) - Number(trackedOrder.originalPickupAt)) / 60000)) }} 分鐘
+                            </p>
+                            <p class="text-[11px] text-stone-500 mt-1.5">目前訂單較多，製作時間稍有延遲，感謝您的耐心等候。</p>
+                        </template>
+                        <template v-else>
+                            <p class="text-[10px] text-amber-700 font-bold">預計取餐時間</p>
+                            <p class="text-lg font-bold text-amber-900">{{ formatPickupTime(trackedOrder.estimatedPickupAt) }}</p>
+                        </template>
+                        <p v-if="pickupTimeUpdated" class="text-xs text-emerald-700 font-bold mt-1">取餐時間已更新</p>
+                    </div>
+                </div>
+
+                <!-- 可取餐提示 -->
+                <p v-if="isOrderReady" class="text-center text-xl font-bold text-[#A87550] mb-5 animate-pulse">
+                    🎉 餐點好囉！請前往櫃台取餐
+                </p>
+
+                <!-- 候餐保留畫面提醒 -->
+                <div v-else class="bg-orange-50/60 border border-orange-100 p-4 rounded-xl mb-5">
+                    <div class="flex items-start gap-3">
+                        <span class="material-icons-round text-orange-400 text-xl mt-0.5">screen_lock_portrait</span>
+                        <div class="text-xs sm:text-sm text-stone-500 leading-relaxed min-w-0">
+                            <p class="font-bold text-stone-600 mb-0.5">請保留此畫面勿關閉</p>
+                            <p>餐點完成時將自動跳出提醒，關閉視窗可能會錯過取餐通知喔！</p>
+                        </div>
+                    </div>
+                    <div v-if="brandInfo.waitReminder" class="mt-3 pt-3 border-t border-orange-100 flex items-start gap-2">
+                        <span class="material-icons-round text-stone-400 text-base mt-0.5 flex-shrink-0">hourglass_empty</span>
+                        <div class="text-xs sm:text-sm text-stone-500 leading-relaxed min-w-0">
+                            <p class="font-bold text-stone-600 mb-0.5">小提醒</p>
+                            <p class="whitespace-pre-line">{{ brandInfo.waitReminder }}</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 訂單內容明細（若後台已同步品項） -->
+                <div v-if="trackedOrder && trackedOrder.items && trackedOrder.items.length > 0" class="bg-stone-50 rounded-2xl p-4 mb-5 border border-stone-100">
+                    <div class="flex justify-between items-center cursor-pointer" @click="showDetails = !showDetails">
+                        <span class="text-xs font-bold text-stone-400 tracking-widest uppercase">Order Details</span>
+                        <span class="material-icons-round text-stone-400 text-lg transform transition-transform" :class="showDetails ? 'rotate-180' : ''">expand_more</span>
+                    </div>
+                    <div v-if="showDetails" class="space-y-3 border-t border-stone-200/60 pt-3 mt-3">
+                        <div v-for="(item, index) in trackedOrder.items" :key="index" class="flex justify-between text-sm text-stone-600">
+                            <div class="flex flex-col pr-2">
+                                <span class="font-bold">{{ item.name }} <span class="font-normal text-stone-400 text-xs">x{{ item.qty }}</span></span>
+                                <span v-if="Number(item.servedQty || 0) > 0" class="text-xs text-emerald-700 mt-0.5 font-bold">
+                                    {{ Math.min(Number(item.qty) || 0, Number(item.servedQty) || 0) }} 份已取餐<span v-if="Number(item.qty || 0) > Number(item.servedQty || 0)" class="font-normal text-stone-500">・{{ Number(item.qty || 0) - Number(item.servedQty || 0) }} 份尚未出餐</span>
+                                </span>
+                                <span v-if="item.options && item.options.length > 0" class="text-xs text-brick mt-0.5 font-bold">
+                                    加購: {{ item.options.join(', ') }}
+                                </span>
+                            </div>
+                            <span v-if="item.price" class="font-bold mt-0.5">${{ Number(item.price) * Number(item.qty) }}</span>
+                        </div>
+                        <div v-if="trackedOrder.checkoutOptions && trackedOrder.checkoutOptions.length > 0" class="pt-2 border-t border-stone-100 space-y-1.5">
+                            <div v-for="(opt, idx) in trackedOrder.checkoutOptions" :key="'co'+idx" class="flex justify-between text-xs text-stone-500">
+                                <span>{{ opt.name }}</span>
+                                <span v-if="Number(opt.price) > 0">+${{ opt.price }}</span>
+                            </div>
+                        </div>
+                        <div v-if="Number(trackedOrder.total) > 0" class="flex justify-between text-lg font-bold text-stone-800 pt-2.5 border-t border-stone-200">
+                            <span>總計</span>
+                            <span>${{ trackedOrder.total }}</span>
+                        </div>
+                    </div>
+                </div>
+            </template>
+
+        </section>
+
+        <!-- 現場即時叫號看板 -->
+        <footer class="mt-auto pt-8 pb-4 text-center flex flex-col items-center animate-[fadeIn_0.5s_ease-out]">
+            <p class="text-xs text-stone-400 mb-1 tracking-[0.2em] uppercase">現在叫號</p>
+            <p class="text-6xl font-bold text-stone-300 serif mb-3">#{{ currentCallingNumber || '--' }}</p>
+
+            <div v-if="waitSettings.showEstimatedWait" class="flex flex-wrap justify-center gap-2 mb-2.5">
+                <span class="px-3 py-1.5 rounded-full bg-amber-50 border border-amber-100 text-amber-800 text-xs font-bold">
+                    預估等候約 {{ Number(waitSettings.estimatedWaitMinutes) || 0 }} 分鐘
+                </span>
+            </div>
+
+            <div v-if="marqueeData.showCount" class="inline-flex items-center gap-1.5 px-4 py-2 bg-red-50 border border-red-100 rounded-full text-brick text-xs font-bold shadow-xs">
+                <span class="material-icons-round text-sm">local_fire_department</span>
+                目前還有 {{ marqueeData.count }} 張單製作中
+            </div>
+        </footer>
+
+    </main>
+
+    <!-- 叫號取餐全螢幕彈窗通知 -->
+    <div v-if="showPickupModal" class="fixed inset-0 bg-black/80 z-[60] flex items-center justify-center p-6 backdrop-blur-sm animate-[fadeIn_0.3s_ease-out]">
+        <div class="bg-white w-full max-w-sm rounded-2xl p-8 pt-12 text-center relative shadow-2xl border-4 border-[#D8B99A]">
+            <button @click="closePickupModal" aria-label="關閉取餐提醒" class="absolute top-2 right-2 w-10 h-10 rounded-full bg-stone-100 text-stone-500 flex items-center justify-center active:scale-95">
+                <span class="material-icons-round text-2xl">close</span>
+            </button>
+            <div class="w-20 h-20 bg-theme-soft rounded-full flex items-center justify-center mx-auto mb-4 animate-[bounce_1s_infinite]">
+                <span class="material-icons-round text-5xl text-[#A87550]">restaurant</span>
+            </div>
+            <h2 class="text-2xl font-bold text-stone-800 mb-2">餐點好囉！</h2>
+            <p class="text-stone-500 mb-6 text-lg">呼叫號碼</p>
+            <div class="text-8xl font-bold text-brick serif mb-8">#{{ trackedNumber }}</div>
+            <button @click="closePickupModal" class="w-full py-5 bg-stone-800 text-white rounded-xl font-bold text-xl shadow-lg active:scale-95 transition-transform">
+                知道了，關閉提醒
+            </button>
+        </div>
+    </div>
+
+</div>
+
+<script type="module">
+    import { createApp, ref, computed, onMounted, watch } from 'https://unpkg.com/vue@3.5.13/dist/vue.esm-browser.js';
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getDatabase, ref as rawDbRef, onValue, get, query, orderByChild, equalTo } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+    function applyBrandThemeColor(inputColor) {
+        const hex = /^#[0-9a-fA-F]{6}$/.test(inputColor || '') ? inputColor : '#9E5A5A';
+        const r = parseInt(hex.slice(1, 3), 16) / 255;
+        const g = parseInt(hex.slice(3, 5), 16) / 255;
+        const b = parseInt(hex.slice(5, 7), 16) / 255;
+        const max = Math.max(r, g, b), min = Math.min(r, g, b);
+        let h = 0, s = 0;
+        let l = (max + min) / 2;
+        if (max !== min) {
+            const d = max - min;
+            s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+            switch (max) {
+                case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+                case g: h = (b - r) / d + 2; break;
+                default: h = (r - g) / d + 4;
+            }
+            h /= 6;
+        }
+        const toHex = value => Math.round(Math.max(0, Math.min(1, value)) * 255).toString(16).padStart(2, '0');
+        const hslToHex = (hue, sat, light) => {
+            let rr, gg, bb;
+            if (sat === 0) rr = gg = bb = light;
+            else {
+                const q = light < 0.5 ? light * (1 + sat) : light + sat - light * sat;
+                const p = 2 * light - q;
+                const hueToRgb = t => {
+                    if (t < 0) t += 1;
+                    if (t > 1) t -= 1;
+                    if (t < 1/6) return p + (q - p) * 6 * t;
+                    if (t < 1/2) return q;
+                    if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+                    return p;
+                };
+                rr = hueToRgb(hue + 1/3);
+                gg = hueToRgb(hue);
+                bb = hueToRgb(hue - 1/3);
+            }
+            return `#${toHex(rr)}${toHex(gg)}${toHex(bb)}`;
+        };
+        const root = document.documentElement;
+        root.style.setProperty('--color-primary', hex);
+        root.style.setProperty('--color-primary-dark', hslToHex(h, s, Math.max(0.16, l - 0.13)));
+        root.style.setProperty('--color-primary-light', hslToHex(h, Math.max(0.12, s * 0.55), Math.min(0.94, l + 0.27)));
+        root.style.setProperty('--color-primary-soft', hslToHex(h, Math.max(0.08, s * 0.32), 0.94));
+        root.style.setProperty('--color-accent', hslToHex((h + 0.08) % 1, Math.min(0.72, s * 0.8 + 0.08), Math.max(0.35, Math.min(0.68, l))));
+        root.style.setProperty('--color-primary-contrast', l > 0.62 ? '#292524' : '#ffffff');
+    }
+
+    const app = initializeApp(window.MARKET_CONFIG.firebase);
+    const db = getDatabase(app);
+    const branchMode = window.MARKET_CONFIG.branchMode === true;
+    const branchId = branchMode ? (new URLSearchParams(window.location.search).get('branch') === 'B' ? 'B' : 'A') : null;
+    const branchRootPath = branchMode ? `branches/${branchId}` : '';
+    const dbRef = (database, path) => {
+        if (!branchMode) return path ? rawDbRef(database, path) : rawDbRef(database);
+        if (path && path.startsWith('.info/')) return rawDbRef(database, path);
+        if (path === 'sharedImageLibrary') return rawDbRef(database, 'branches/sharedImageLibrary');
+        return rawDbRef(database, path ? `${branchRootPath}/${path}` : branchRootPath);
+    };
+
+    const STORAGE_NUMBER_KEY = 'market_pure_tracked_number';
+    const STORAGE_ORDER_KEY = 'market_pure_tracked_order_key';
+
+    const getTodayDateString = () => {
+        const now = new Date();
+        return `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
+    };
+
+    createApp({
+        setup() {
+            const isConnected = ref(true);
+            const isAnnounceExpanded = ref(false);
+            const shopIsOpen = ref(true);
+            const currentCallingNumber = ref(null);
+
+            const brandInfo = ref({
+                name: window.MARKET_CONFIG.shopName,
+                slogan: '',
+                logo: '',
+                ig: '',
+                line: '',
+                waitReminder: '現點現做，需稍作等待，造成不便敬請見諒🙇🏻‍♀️',
+                themeColor: '#9E5A5A'
+            });
+
+            const marqueeData = ref({ text: '', showCount: false, count: 0 });
+            const waitSettings = ref({ showEstimatedWait: false, estimatedWaitMinutes: 20 });
+
+            const tempTrackInput = ref('');
+            const trackError = ref('');
+            const isSearching = ref(false);
+
+            const trackedNumber = ref(null);
+            const trackedOrder = ref(null);
+            const trackedOrderEnded = ref(false);
+            const isTrackedNumberCalled = ref(false);
+            const showPickupModal = ref(false);
+            const showDetails = ref(true);
+            const pickupTimeUpdated = ref(false);
+
+            let trackedOrderUnsubscribe = null;
+            let hasNotifiedCurrentOrder = false;
+
+            const effectiveStatus = computed(() => {
+                if (trackedOrder.value?.cancelAllRequested && trackedOrder.value?.status === 'paid') return 'cancelled_pending';
+                if (isTrackedNumberCalled.value) return 'done';
+                return trackedOrder.value?.status || 'paid';
+            });
+
+            const isOrderReady = computed(() => {
+                return effectiveStatus.value === 'done' || isTrackedNumberCalled.value;
+            });
+
+            const formatPickupTime = (timestamp) => {
+                const value = Number(timestamp);
+                if (!value) return '';
+                return new Date(value).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
+            };
+
+            watch(() => ({ key: trackedOrder.value?.key, eta: trackedOrder.value?.estimatedPickupAt }), (nextVal, prevVal) => {
+                if (nextVal?.key && nextVal.key === prevVal?.key && nextVal.eta && Number(nextVal.eta) !== Number(prevVal.eta || 0)) {
+                    pickupTimeUpdated.value = true;
+                    setTimeout(() => { pickupTimeUpdated.value = false; }, 6000);
+                }
+            });
+
+            const unlockAudio = () => {
+                const audio = document.getElementById('pickupSound');
+                if (audio) {
+                    audio.volume = 0;
+                    audio.play().then(() => {
+                        audio.pause();
+                        audio.currentTime = 0;
+                    }).catch(() => {});
+                }
+            };
+
+            const notifyUser = () => {
+                if (hasNotifiedCurrentOrder) return;
+                hasNotifiedCurrentOrder = true;
+                showPickupModal.value = true;
+                const audio = document.getElementById('pickupSound');
+                if (audio) {
+                    audio.volume = 1.0;
+                    audio.play().catch(() => {});
+                }
+                if (navigator.vibrate) {
+                    navigator.vibrate([200, 100, 200, 100, 500]);
+                }
+            };
+
+            const closePickupModal = () => {
+                showPickupModal.value = false;
+            };
+
+            watch(currentCallingNumber, (newVal) => {
+                if (trackedNumber.value && newVal != null && String(newVal) === String(trackedNumber.value)) {
+                    isTrackedNumberCalled.value = true;
+                    notifyUser();
+                }
+            });
+
+            const attachTrackedOrder = (orderKey) => {
+                if (!orderKey) return;
+                if (trackedOrderUnsubscribe) {
+                    trackedOrderUnsubscribe();
+                    trackedOrderUnsubscribe = null;
+                }
+                localStorage.setItem(STORAGE_ORDER_KEY, orderKey);
+
+                trackedOrderUnsubscribe = onValue(dbRef(db, `pickupLookup/${orderKey}`), (snapshot) => {
+                    const data = snapshot.val();
+                    if (data) {
+                        const prevStatus = trackedOrder.value?.status;
+                        trackedOrder.value = { ...data, key: snapshot.key };
+                        trackedOrderEnded.value = false;
+
+                        if (data.status === 'done') {
+                            isTrackedNumberCalled.value = true;
+                            if (prevStatus !== 'done') {
+                                notifyUser();
+                            }
+                        } else if (['archived', 'cancelled'].includes(data.status)) {
+                            trackedOrderEnded.value = true;
+                            localStorage.removeItem(STORAGE_NUMBER_KEY);
+                            localStorage.removeItem(STORAGE_ORDER_KEY);
+                        }
+                    } else if (trackedOrder.value) {
+                        // 後台確認已取餐或取消後，pickupLookup 節點會被移除
+                        trackedOrderEnded.value = true;
+                        localStorage.removeItem(STORAGE_NUMBER_KEY);
+                        localStorage.removeItem(STORAGE_ORDER_KEY);
+                    }
+                }, (error) => {
+                    console.warn('監聽訂單追蹤資料失敗：', error);
+                });
+            };
+
+            const lookupAndTrackNumber = async (rawNumber, silentIfMissing = false) => {
+                const inputNum = String(rawNumber || '').trim();
+                if (!inputNum) return false;
+
+                isSearching.value = true;
+                trackError.value = '';
+                try {
+                    const q = query(dbRef(db, 'pickupLookup'), orderByChild('number'), equalTo(inputNum));
+                    const snapshot = await get(q);
+                    const todayStr = getTodayDateString();
+
+                    let activeKey = null;
+                    let activeCreatedAt = -1;
+                    let readyTodayKey = null;
+                    let readyTodayCreatedAt = -1;
+                    let endedTodayKey = null;
+                    let endedTodayCreatedAt = -1;
+
+                    if (snapshot.exists()) {
+                        snapshot.forEach((child) => {
+                            const order = child.val();
+                            if (!order) return;
+                            const createdAt = Number(order.createdAt) || 0;
+                            if (!['done', 'archived', 'cancelled'].includes(order.status)) {
+                                if (createdAt >= activeCreatedAt) {
+                                    activeCreatedAt = createdAt;
+                                    activeKey = child.key;
+                                }
+                            } else if (order.status === 'done' && (!order.dateString || order.dateString === todayStr)) {
+                                if (createdAt >= readyTodayCreatedAt) {
+                                    readyTodayCreatedAt = createdAt;
+                                    readyTodayKey = child.key;
+                                }
+                            } else if (['archived', 'cancelled'].includes(order.status) && (!order.dateString || order.dateString === todayStr)) {
+                                if (createdAt >= endedTodayCreatedAt) {
+                                    endedTodayCreatedAt = createdAt;
+                                    endedTodayKey = child.key;
+                                }
+                            }
+                        });
+                    }
+
+                    const matchedKey = activeKey || readyTodayKey || endedTodayKey;
+                    if (!matchedKey) {
+                        if (!silentIfMissing) {
+                            trackError.value = '目前沒有這個號碼喔，是不是記錯了呢';
+                        }
+                        return false;
+                    }
+
+                    unlockAudio();
+                    hasNotifiedCurrentOrder = false;
+                    isTrackedNumberCalled.value = false;
+                    trackedOrderEnded.value = false;
+                    trackedNumber.value = inputNum;
+                    tempTrackInput.value = '';
+
+                    localStorage.setItem(STORAGE_NUMBER_KEY, inputNum);
+                    attachTrackedOrder(matchedKey);
+                    return true;
+                } catch (error) {
+                    if (!silentIfMissing) {
+                        trackError.value = '查詢失敗，請確認網路連線後再試一次';
+                    }
+                    console.error('查詢單號失敗：', error);
+                    return false;
+                } finally {
+                    isSearching.value = false;
+                }
+            };
+
+            const startTracking = async () => {
+                await lookupAndTrackNumber(tempTrackInput.value, false);
+            };
+
+            const stopTracking = () => {
+                if (trackedOrderUnsubscribe) {
+                    trackedOrderUnsubscribe();
+                    trackedOrderUnsubscribe = null;
+                }
+                trackedNumber.value = null;
+                trackedOrder.value = null;
+                trackedOrderEnded.value = false;
+                isTrackedNumberCalled.value = false;
+                showPickupModal.value = false;
+                hasNotifiedCurrentOrder = false;
+                trackError.value = '';
+                localStorage.removeItem(STORAGE_NUMBER_KEY);
+                localStorage.removeItem(STORAGE_ORDER_KEY);
+
+                // 若網址帶有查詢參數，清除參數避免重新整理又自動帶入舊單號
+                if (window.location.search) {
+                    window.history.replaceState({}, document.title, window.location.pathname);
+                }
+            };
+
+            onMounted(async () => {
+                onValue(dbRef(db, '.info/connected'), (snap) => {
+                    isConnected.value = snap.val() === true;
+                });
+
+                onValue(dbRef(db, 'brandInfo'), (snapshot) => {
+                    if (snapshot.val()) {
+                        brandInfo.value = { ...brandInfo.value, ...snapshot.val() };
+                        applyBrandThemeColor(brandInfo.value.themeColor);
+                        document.title = (brandInfo.value.name || window.MARKET_CONFIG.shopName || '未命名商店') + '｜單號追蹤';
+                    }
+                });
+
+                onValue(dbRef(db, 'shopStatus'), (snapshot) => {
+                    const val = snapshot.val();
+                    shopIsOpen.value = (val === null) ? true : val;
+                });
+
+                onValue(dbRef(db, 'marqueeData'), (snapshot) => {
+                    if (snapshot.val()) marqueeData.value = snapshot.val();
+                });
+
+                onValue(dbRef(db, 'waitSettings'), (snapshot) => {
+                    if (snapshot.val()) waitSettings.value = { ...waitSettings.value, ...snapshot.val() };
+                });
+
+                onValue(dbRef(db, 'currentCallingNumber'), (snapshot) => {
+                    currentCallingNumber.value = snapshot.val();
+                });
+
+                // 1. 優先支援 QR Code 網址帶入單號（例如 track.html?number=888 或 ?n=888）
+                const params = new URLSearchParams(window.location.search);
+                const queryNumber = params.get('number') || params.get('n');
+                if (queryNumber) {
+                    await lookupAndTrackNumber(queryNumber, false);
+                    return;
+                }
+
+                // 2. 否則恢復本機今日正在追蹤的單號
+                const savedNumber = localStorage.getItem(STORAGE_NUMBER_KEY);
+                const savedOrderKey = localStorage.getItem(STORAGE_ORDER_KEY);
+                if (savedNumber && savedOrderKey) {
+                    try {
+                        const snap = await get(dbRef(db, `pickupLookup/${savedOrderKey}`));
+                        const data = snap.val();
+                        const todayStr = getTodayDateString();
+                        if (data && (!data.dateString || data.dateString === todayStr) && !['archived', 'cancelled'].includes(data.status)) {
+                            trackedNumber.value = savedNumber;
+                            attachTrackedOrder(savedOrderKey);
+                            return;
+                        }
+                    } catch (e) {
+                        console.warn('讀取本機追蹤紀錄失敗：', e);
+                    }
+                    localStorage.removeItem(STORAGE_NUMBER_KEY);
+                    localStorage.removeItem(STORAGE_ORDER_KEY);
+                } else if (savedNumber) {
+                    await lookupAndTrackNumber(savedNumber, true);
+                }
+            });
+
+            const progressSteps = [
+                { label: '已下單', icon: 'receipt_long' },
+                { label: '製作中', icon: 'soup_kitchen' },
+                { label: '可取餐', icon: 'takeout_dining' },
+                { label: '已取餐', icon: 'check_circle' }
+            ];
+            const getProgressStep = (status) => ({ pending: 0, paid: 1, done: 2, archived: 3, cancel_requested: 1, cancelled: 0, cancelled_pending: 0 }[status] ?? 1);
+            const getStatusText = (status) => ({
+                pending: '已下單・還沒付款',
+                paid: '餐點製作中',
+                done: '餐點可取餐',
+                archived: '已完成取餐',
+                cancel_requested: '取消申請處理中',
+                cancelled: '訂單已取消',
+                cancelled_pending: '訂單已取消'
+            }[status] || '訂單處理中');
+            const getStatusIcon = (status) => ({
+                pending: 'receipt_long',
+                paid: 'soup_kitchen',
+                done: 'takeout_dining',
+                archived: 'check_circle',
+                cancel_requested: 'hourglass_top',
+                cancelled: 'cancel',
+                cancelled_pending: 'cancel'
+            }[status] || 'soup_kitchen');
+            const getStatusDescription = (status) => ({
+                pending: '請至攤位付款，完成付款後開始製作',
+                paid: '店家正在為您準備餐點，請稍候 ♡',
+                done: '餐點已完成，請前往櫃台取餐',
+                archived: '感謝您的光臨，期待再次為您服務',
+                cancel_requested: '已送出申請，等待店員確認',
+                cancelled: '這筆訂單已取消',
+                cancelled_pending: '店家已取消這筆訂單，正在處理退款，請稍候'
+            }[status] || '訂單狀態更新中');
+            const getStatusPanelClass = (status) => ({
+                pending: 'bg-stone-100 text-stone-700',
+                paid: 'bg-amber-50 text-amber-800',
+                done: 'status-done',
+                archived: 'status-done',
+                cancel_requested: 'bg-amber-50 text-amber-800',
+                cancelled: 'bg-stone-100 text-stone-600',
+                cancelled_pending: 'bg-stone-100 text-stone-600'
+            }[status] || 'bg-amber-50 text-amber-800');
+
+            return {
+                isConnected,
+                isAnnounceExpanded,
+                shopIsOpen,
+                currentCallingNumber,
+                brandInfo,
+                marqueeData,
+                waitSettings,
+                tempTrackInput,
+                trackError,
+                isSearching,
+                trackedNumber,
+                trackedOrder,
+                trackedOrderEnded,
+                isTrackedNumberCalled,
+                showPickupModal,
+                showDetails,
+                pickupTimeUpdated,
+                progressSteps,
+                effectiveStatus,
+                isOrderReady,
+                formatPickupTime,
+                startTracking,
+                stopTracking,
+                closePickupModal,
+                getProgressStep,
+                getStatusText,
+                getStatusIcon,
+                getStatusDescription,
+                getStatusPanelClass
+            };
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>
