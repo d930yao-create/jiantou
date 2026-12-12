@@ -313,6 +313,8 @@
                                                             </div>
                                 </div>
                             </div>
+                            <div v-for="addon in getAddonPayments(order)" :key="addon.key" @click.stop class="mt-1.5 p-2 rounded-lg bg-rose-50/70 border border-rose-100">
+                                <div class="flex flex-wrap justify-between items-center gap-1 mb-1.5">
                                     <div class="flex items-baseline gap-2"><span class="font-bold text-xs">＋ 加點單</span><span class="text-[10px] text-stone-400">{{ addon.timeString || '' }}</span></div>
                                     <span class="text-[10px] px-2 py-0.5 rounded-full font-bold" :class="addon.paymentMethod === 'LINE Pay' ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-100 text-stone-600'">{{ addon.paymentMethod || '現金' }}</span>
                                 </div>
@@ -352,8 +354,6 @@
                                     </div>
                                 </div>
                             </div>
-                            <div v-for="addon in getAddonPayments(order)" :key="addon.key" @click.stop class="mt-1.5 p-2 rounded-lg bg-rose-50/70 border border-rose-100">
-                                <div class="flex flex-wrap justify-between items-center gap-1 mb-1.5">
                             <div v-if="order.checkoutOptions && order.checkoutOptions.length > 0" class="mt-1 space-y-0.5">
                                 <div v-for="(opt, oIdx) in order.checkoutOptions" :key="'popt'+oIdx" class="flex justify-between items-center px-2 py-1 rounded-md border bg-stone-50/80 border-stone-100">
                                     <div class="flex flex-col min-w-0 flex-1 pr-2">
