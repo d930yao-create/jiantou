@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.11 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；按「我已取餐」先確認「確定已經拿到餐點了嗎？」 -->
 <!-- v1.10 2026-12-12 修改：錯誤紀錄（頁面出錯自動記到 errorLogs，後台「錯誤紀錄」可查） -->
 <!-- v1.9 2026-12-11 修改：分店模式（branchMode 時資料讀寫 branches/A|B、本機紀錄依分店區隔） -->
 <!-- v1.8 2026-12-11 修改：餐點可取餐時按鈕改「我已取餐，回首頁」，客人按了後台自動變已取餐（需新版 Rules）；更新失敗不擋回首頁，店員仍可手動確認 -->
@@ -578,7 +579,67 @@
         return rawDbRef(database, path ? `${branchRootPath}/${path}` : branchRootPath);
     };
 
-    // 錯誤紀錄：頁面出錯自動記到 errorLogs，方便事後查原因；寫入失敗靜默忽略，不影響客人／店員操作、不跳提醒
+    // 錯誤紀錄：頁面出錯自動記到 errorLogs＋跳「回報錯誤」提示條寄信給助理；寫入失敗靜默忽略，不影響操作
+    // 錯誤回報提示條：出錯時右下角跳小條，按「回報錯誤」寄信給助理（formsubmit 轉寄），不擋主要操作、可關閉
+    const __errorPageName = '客人點餐';
+    const __errorBannerLowKey = false;
+    let __errorBannerEl = null;
+    const showErrorReportBanner = (msg, stack, now) => {
+        try {
+            if (__errorBannerEl || !document.body) return; // 已有提示條就不重複跳
+            const el = document.createElement('div');
+            el.id = 'error-report-banner';
+            el.setAttribute('role', 'alert');
+            el.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:9998;max-width:min(320px,calc(100vw - 24px));background:#292524;color:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.35);display:flex;align-items:center;gap:8px;font-size:' + (__errorBannerLowKey ? '12px;opacity:.85;' : '14px;');
+            const text = document.createElement('span');
+            text.textContent = '系統好像出錯了';
+            text.style.cssText = 'flex:1;line-height:1.4;';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = '回報錯誤';
+            btn.style.cssText = 'background:#dc2626;color:#fff;border:0;border-radius:999px;padding:6px 12px;font-weight:700;cursor:pointer;white-space:nowrap;';
+            const close = document.createElement('button');
+            close.type = 'button';
+            close.textContent = '✕';
+            close.setAttribute('aria-label', '關閉錯誤提示');
+            close.style.cssText = 'background:transparent;color:#d6d3d1;border:0;cursor:pointer;font-size:14px;padding:4px;';
+            const dismiss = () => { el.remove(); if (__errorBannerEl === el) __errorBannerEl = null; };
+            close.onclick = dismiss;
+            btn.onclick = async () => {
+                btn.disabled = true;
+                btn.textContent = '回報中…';
+                try {
+                    const res = await fetch('https://formsubmit.co/ajax/bowd930503@muse.ai', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify({
+                            _subject: `市集POS錯誤回報（${__errorPageName}）`,
+                            message: [
+                                `頁面：${__errorPageName}`,
+                                `錯誤：${msg}`,
+                                `時間：${new Date(now).toLocaleString('zh-TW')}`,
+                                `網址：${String(window.location.href).slice(0, 500)}`,
+                                `裝置：${String(navigator.userAgent || '').slice(0, 300)}`,
+                                stack ? `堆疊：${String(stack).slice(0, 1000)}` : ''
+                            ].filter(Boolean).join('\n')
+                        })
+                    });
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    text.textContent = '已回報，謝謝';
+                    btn.remove();
+                    setTimeout(dismiss, 4000);
+                } catch (e) {
+                    text.textContent = '回報失敗，請直接找店員/老闆';
+                    btn.remove();
+                    setTimeout(dismiss, 6000);
+                }
+            };
+            el.append(text, btn, close);
+            document.body.appendChild(el);
+            __errorBannerEl = el;
+        } catch (e) { /* 靜默，不影響操作 */ }
+    };
+
     const __errorLogSeen = {};
     const reportPageError = (message, stack) => {
         try {
@@ -594,6 +655,7 @@
                 userAgent: String(navigator.userAgent || '').slice(0, 300),
                 createdAt: now
             }).catch(() => {});
+            showErrorReportBanner(msg, stack, now);
         } catch (e) { /* 靜默 */ }
     };
     window.addEventListener('error', (e) => reportPageError(e.message || (e.error && e.error.message), e.error && e.error.stack));
@@ -1215,6 +1277,8 @@
             };
 
             const confirmPickupAndHome = async () => {
+                // 防誤按：先確認真的拿到餐點，取消就不動作
+                if (!confirm('確定已經拿到餐點了嗎？')) return;
                 // 客人自己確認已取餐：後台會自動變已取餐；更新失敗也不擋客人回首頁，店員仍可手動確認
                 try {
                     if (myOrder.value?.key && myOrder.value.status === 'done') {

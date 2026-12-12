@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v2.20 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；後台多開分頁提醒＋回到頁面自動跳回今天 -->
+<!-- v2.19 2026-12-12 修改：報表每月存檔紀錄列表改月份選擇一行（選月份看該月營收總額／訂單數／下載 Excel，當月與舊月同口徑）；自動存檔搬移不動 -->
 <!-- v2.18 2026-12-12 修改：錯誤紀錄（五頁出錯自動記到 errorLogs，後台 footer「錯誤紀錄」可看最近 20 筆／清除）；已出餐快搜同號碼多筆可上一筆／下一筆 -->
 <!-- v1.6.1 2026-12-11 熱修：低庫存自動彈窗的監看移到 menuSettings 定義之後（v1.6 放在前面會提早讀取尚未建立的 menuSettings，造成整個後台空白打不開） -->
 <!-- v2.15 2026-12-12 修改：登入失敗白話訊息（帳密錯誤/網路/次數太多/帳號停用分開講）、登入中鎖按鈕、密碼顯示切換 -->
@@ -1216,16 +1218,20 @@
                     <p v-else class="text-center text-xs text-stone-400 py-3">這一天沒有退款紀錄</p>
                 </section>
                 
-                <section class="pt-4 border-t border-stone-100 space-y-2">
-                    <h4 class="text-sm font-bold text-stone-700">每月存檔紀錄</h4>
-                    <p class="text-[10px] text-stone-400">每月第一次開後台時，上個月的訂單會自動存檔並下載 Excel 報表，資料移到存檔區保留。</p>
-                    <div v-if="monthlyArchives.length" class="space-y-2">
-                        <div v-for="arc in monthlyArchives" :key="arc.month" class="flex items-center justify-between rounded-lg border border-stone-100 bg-stone-50 p-2.5">
-                            <div><p class="text-xs font-bold text-stone-700">{{ arc.month }}・{{ arc.orderCount }} 筆</p><p v-if="arc.archivedAt" class="text-[10px] text-stone-400 mt-0.5">存檔於 {{ formatRecordTime(arc.archivedAt) }}</p></div>
-                            <button @click="downloadArchivedMonthReport(arc.month)" class="px-3 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-600">下載 Excel</button>
+                <section class="pt-4 border-t border-stone-100">
+                    <div class="flex items-center gap-2">
+                        <select v-model="selectedReportMonth" aria-label="選擇報表月份" class="flex-shrink-0 text-sm bg-stone-50 border border-stone-200 rounded-lg px-2 py-2 text-stone-700 font-bold outline-none focus:border-primary">
+                            <option v-for="m in reportMonthOptions" :key="m" :value="m">{{ formatReportMonth(m) }}</option>
+                        </select>
+                        <div class="flex-1 min-w-0 text-center">
+                            <p v-if="reportMonthLoading" class="text-xs text-stone-400">計算中…</p>
+                            <template v-else>
+                                <p class="text-base font-bold text-primary leading-tight">${{ reportMonthSummary.revenue.toLocaleString('zh-TW') }}</p>
+                                <p class="text-[10px] text-stone-400 leading-tight">{{ reportMonthSummary.totalOrders }} 筆訂單</p>
+                            </template>
                         </div>
+                        <button @click="downloadSelectedMonthReport" :disabled="reportMonthLoading" class="flex-shrink-0 px-3 py-2 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-600 disabled:opacity-40">下載 Excel</button>
                     </div>
-                    <p v-else class="text-center text-xs text-stone-400 py-3">還沒有存檔紀錄</p>
                 </section>
 
                 <div class="pt-4 border-t border-stone-100 space-y-3">
@@ -1325,7 +1331,7 @@
                     <button @click="downloadArchivedMonthReport(arc.month)" class="px-4 py-2 rounded-full bg-primary text-white text-xs font-bold">下載 Excel</button>
                 </div>
                 <button @click="showArchiveDownloadModal=false" class="w-full py-2.5 rounded-full bg-stone-100 text-stone-600 text-sm font-bold">知道了</button>
-                <p class="text-[10px] text-stone-400 text-center">以後也可以在報表的「每月存檔紀錄」裡再下載。</p>
+                <p class="text-[10px] text-stone-400 text-center">以後也可以在報表裡選月份再下載。</p>
             </div>
         </section>
     </div>
@@ -1601,7 +1607,67 @@
         return rawDbRef(database, path ? `${branchRootPath}/${path}` : branchRootPath);
     };
 
-    // 錯誤紀錄：頁面出錯自動記到 errorLogs，方便事後查原因；寫入失敗靜默忽略，不影響客人／店員操作、不跳提醒
+    // 錯誤紀錄：頁面出錯自動記到 errorLogs＋跳「回報錯誤」提示條寄信給助理；寫入失敗靜默忽略，不影響操作
+    // 錯誤回報提示條：出錯時右下角跳小條，按「回報錯誤」寄信給助理（formsubmit 轉寄），不擋主要操作、可關閉
+    const __errorPageName = '後台';
+    const __errorBannerLowKey = false;
+    let __errorBannerEl = null;
+    const showErrorReportBanner = (msg, stack, now) => {
+        try {
+            if (__errorBannerEl || !document.body) return; // 已有提示條就不重複跳
+            const el = document.createElement('div');
+            el.id = 'error-report-banner';
+            el.setAttribute('role', 'alert');
+            el.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:9998;max-width:min(320px,calc(100vw - 24px));background:#292524;color:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.35);display:flex;align-items:center;gap:8px;font-size:' + (__errorBannerLowKey ? '12px;opacity:.85;' : '14px;');
+            const text = document.createElement('span');
+            text.textContent = '系統好像出錯了';
+            text.style.cssText = 'flex:1;line-height:1.4;';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = '回報錯誤';
+            btn.style.cssText = 'background:#dc2626;color:#fff;border:0;border-radius:999px;padding:6px 12px;font-weight:700;cursor:pointer;white-space:nowrap;';
+            const close = document.createElement('button');
+            close.type = 'button';
+            close.textContent = '✕';
+            close.setAttribute('aria-label', '關閉錯誤提示');
+            close.style.cssText = 'background:transparent;color:#d6d3d1;border:0;cursor:pointer;font-size:14px;padding:4px;';
+            const dismiss = () => { el.remove(); if (__errorBannerEl === el) __errorBannerEl = null; };
+            close.onclick = dismiss;
+            btn.onclick = async () => {
+                btn.disabled = true;
+                btn.textContent = '回報中…';
+                try {
+                    const res = await fetch('https://formsubmit.co/ajax/bowd930503@muse.ai', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify({
+                            _subject: `市集POS錯誤回報（${__errorPageName}）`,
+                            message: [
+                                `頁面：${__errorPageName}`,
+                                `錯誤：${msg}`,
+                                `時間：${new Date(now).toLocaleString('zh-TW')}`,
+                                `網址：${String(window.location.href).slice(0, 500)}`,
+                                `裝置：${String(navigator.userAgent || '').slice(0, 300)}`,
+                                stack ? `堆疊：${String(stack).slice(0, 1000)}` : ''
+                            ].filter(Boolean).join('\n')
+                        })
+                    });
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    text.textContent = '已回報，謝謝';
+                    btn.remove();
+                    setTimeout(dismiss, 4000);
+                } catch (e) {
+                    text.textContent = '回報失敗，請直接找店員/老闆';
+                    btn.remove();
+                    setTimeout(dismiss, 6000);
+                }
+            };
+            el.append(text, btn, close);
+            document.body.appendChild(el);
+            __errorBannerEl = el;
+        } catch (e) { /* 靜默，不影響操作 */ }
+    };
+
     const __errorLogSeen = {};
     const reportPageError = (message, stack) => {
         try {
@@ -1617,6 +1683,7 @@
                 userAgent: String(navigator.userAgent || '').slice(0, 300),
                 createdAt: now
             }).catch(() => {});
+            showErrorReportBanner(msg, stack, now);
         } catch (e) { /* 靜默 */ }
     };
     window.addEventListener('error', (e) => reportPageError(e.message || (e.error && e.error.message), e.error && e.error.stack));
@@ -1949,7 +2016,47 @@ const moveCategoryDown = (idx) => {
                 onValue(dbRef(db, '.info/connected'), (snap) => { isConnected.value = snap.val() === true; });
                 onValue(dbRef(db, '.info/serverTimeOffset'), (snap) => { isDeviceClockWrong.value = Math.abs(Number(snap.val()) || 0) > 120000; });
                 window.addEventListener('resize', () => { isDesktop.value = window.innerWidth >= 1024; });
-                document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDueScheduledOrders(); });
+                // 回到頁面：日期不是今天就跳回今天（隔夜舊分頁不殘留舊日期），並重新篩選訂單（監聽本來即時同步，確保畫面是最新）
+                document.addEventListener('visibilitychange', () => {
+                    if (document.hidden) return;
+                    const n = new Date();
+                    const todayStr = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+                    if (selectedDate.value !== todayStr) selectedDate.value = todayStr;
+                    filterOrdersByDate();
+                    checkDueScheduledOrders();
+                });
+                // 多開分頁偵測：localStorage 心跳，另一分頁也在開後台就小提醒（可關閉、不擋操作；關閉後本次不再跳）
+                try {
+                    const heartbeatKey = `market_admin_heartbeat_${branchId || 'single'}`;
+                    const tabId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+                    let multiTabDismissed = false;
+                    const showMultiTabWarning = () => {
+                        if (multiTabDismissed || document.getElementById('multi-tab-warning')) return;
+                        const el = document.createElement('div');
+                        el.id = 'multi-tab-warning';
+                        el.setAttribute('role', 'alert');
+                        el.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9997;max-width:calc(100vw - 24px);background:#78350f;color:#fff;border-radius:999px;padding:8px 14px;box-shadow:0 8px 24px rgba(0,0,0,.3);display:flex;align-items:center;gap:8px;font-size:13px;';
+                        const span = document.createElement('span');
+                        span.textContent = '後台已在另一個分頁開啟，建議只留一個';
+                        const close = document.createElement('button');
+                        close.type = 'button';
+                        close.textContent = '✕';
+                        close.setAttribute('aria-label', '關閉多開提醒');
+                        close.style.cssText = 'background:transparent;color:#fde68a;border:0;cursor:pointer;font-size:14px;padding:2px;';
+                        close.onclick = () => { multiTabDismissed = true; el.remove(); };
+                        el.append(span, close);
+                        document.body.appendChild(el);
+                    };
+                    const prev = JSON.parse(localStorage.getItem(heartbeatKey) || 'null');
+                    if (prev && prev.id !== tabId && Date.now() - prev.ts < 12000) showMultiTabWarning();
+                    const beat = () => { try { localStorage.setItem(heartbeatKey, JSON.stringify({ id: tabId, ts: Date.now() })); } catch (e) {} };
+                    beat();
+                    setInterval(beat, 5000);
+                    window.addEventListener('storage', (e) => {
+                        if (e.key !== heartbeatKey || !e.newValue) return;
+                        try { const v = JSON.parse(e.newValue); if (v.id !== tabId) showMultiTabWarning(); } catch (err) {}
+                    });
+                } catch (e) { /* 靜默，不影響操作 */ }
 
                 const now = new Date();
                 selectedDate.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -2827,6 +2934,58 @@ const salesReport = computed(() => {
                     });
                     await downloadWorkbook(wb, `市集銷售總表_${monthKey}.xlsx`);
                 } catch (error) { alert('下載存檔報表失敗：' + (error?.message || error)); }
+            };
+            // 報表月份選擇：當月用現有訂單、舊月讀存檔區，營收口徑同 monthTotals（與存檔 Excel 一致）。
+            const currentMonthKey = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`; };
+            const selectedReportMonth = ref(currentMonthKey());
+            const reportMonthOptions = computed(() => {
+                const months = new Set([currentMonthKey(), ...monthlyArchives.value.map(a => a.month)]);
+                return [...months].sort().reverse();
+            });
+            const formatReportMonth = (m) => { const [y, mo] = String(m).split('-'); return `${y}年${Number(mo)}月`; };
+            const archivedMonthSummary = ref(null);
+            const reportMonthLoading = ref(false);
+            const reportMonthSummary = computed(() => {
+                if (selectedReportMonth.value === currentMonthKey()) {
+                    const orders = (allOrders.value || []).filter(o => !o.isAddon && getOrderMonthKey(o) === selectedReportMonth.value);
+                    const totals = monthTotals(orders);
+                    return { revenue: totals.revenue, totalOrders: totals.totalOrders };
+                }
+                return archivedMonthSummary.value || { revenue: 0, totalOrders: 0 };
+            });
+            watch(selectedReportMonth, async (month) => {
+                if (month === currentMonthKey()) { archivedMonthSummary.value = null; reportMonthLoading.value = false; return; }
+                reportMonthLoading.value = true;
+                try {
+                    const snap = await get(dbRef(db, `monthlyArchives/${month}/orders`));
+                    const data = snap.val() || {};
+                    const orders = Object.keys(data).map(key => ({ ...data[key], key }));
+                    const totals = monthTotals(orders);
+                    if (selectedReportMonth.value === month) archivedMonthSummary.value = { revenue: totals.revenue, totalOrders: totals.totalOrders };
+                } catch (error) {
+                    console.error('讀取存檔月份失敗：', error);
+                    if (selectedReportMonth.value === month) archivedMonthSummary.value = { revenue: 0, totalOrders: 0 };
+                } finally {
+                    if (selectedReportMonth.value === month) reportMonthLoading.value = false;
+                }
+            });
+            const downloadSelectedMonthReport = async () => {
+                const month = selectedReportMonth.value;
+                if (month !== currentMonthKey()) { await downloadArchivedMonthReport(month); return; }
+                const orders = (allOrders.value || []).filter(o => !o.isAddon && getOrderMonthKey(o) === month);
+                const totals = monthTotals(orders);
+                const wb = buildReportWorkbook({
+                    title: month,
+                    totalOrders: totals.totalOrders,
+                    revenue: totals.revenue,
+                    cash: totals.cash,
+                    linePay: totals.linePay,
+                    sales: aggregateSales(totals.valid),
+                    orders: totals.valid,
+                    cancelled: totals.cancelled,
+                    refunds: collectRefundEntries(orders),
+                });
+                await downloadWorkbook(wb, `市集銷售總表_${month}.xlsx`);
             };
             const checkMonthlyArchive = async () => {
                 // 每月第一次開後台時自動存檔：上個月的訂單先出 Excel、再搬到存檔區保留，不問、不刪資料。
@@ -4717,7 +4876,7 @@ const toggleItemReady = (order, itemIndex) => changeItemServed(order, itemIndex,
             return { 
                 shopName, isLoggedIn, loginUser, loginPass, loginError, checkLogin, isLoggingIn, showLoginPassword, logout,
                 selectedDate, isToday, formattedDateString, pendingOrders, processingOrders, scheduledOrders, promoteScheduledOrder, historyOrders, cancelledOrders, refundOrders, markRefundGroupCompleted, getRefundRecords, getPendingRefundAmount, getOrderRefundTotal, getCompletedRefundTotal, openOrderAmountModal, showOrderAmountModal, selectedAmountOrder, getPendingRefundGroups, getRefundSourceMethod, refundMethodSelections, formatRecordTime, canCompleteOrder, areAllItemsReady, cancelSelection, openCancelSelector, adjustCancelQty, confirmItemCancellation, getAddonPayments, getBaseOrderAmount, getAddonOrderAmount, getMainOrderItems, changeItemServed, changeAddonItemServed, getServedItemQty, getRemainingItemQty, deleteAddonPaymentItem,
-                dailyRevenue, cashRevenue, linePayRevenue, completedOrdersCount, lowStockItems, showLowStockModal, restoreAutoDisabledStockItem, toggleMenuItemActive, getOrderItemStock, readyToPickupOrders, reportRefundRecords, salesReport, showReport, updateStatus, exportCombinedReport, monthlyArchives, downloadArchivedMonthReport, archiveDownloadMonths, showArchiveDownloadModal, historyRefundSelection, openHistoryRefundSelector, adjustHistoryRefundQty, confirmHistoryItemRefund, getRefundedQty, cancelRequestedOrders, approveCancellation, rejectCancellation, archiveOrder, restoreCancelledOrder, undoCallOrder, discountTargetOrder, discountMode, discountInput, discountBaseTotal, discountPreviewAmount, openDiscountModal, applyDiscount, confirmDiscount,
+                dailyRevenue, cashRevenue, linePayRevenue, completedOrdersCount, lowStockItems, showLowStockModal, restoreAutoDisabledStockItem, toggleMenuItemActive, getOrderItemStock, readyToPickupOrders, reportRefundRecords, salesReport, showReport, updateStatus, exportCombinedReport, monthlyArchives, downloadArchivedMonthReport, selectedReportMonth, reportMonthOptions, formatReportMonth, reportMonthSummary, reportMonthLoading, downloadSelectedMonthReport, archiveDownloadMonths, showArchiveDownloadModal, historyRefundSelection, openHistoryRefundSelector, adjustHistoryRefundQty, confirmHistoryItemRefund, getRefundedQty, cancelRequestedOrders, approveCancellation, rejectCancellation, archiveOrder, restoreCancelledOrder, undoCallOrder, discountTargetOrder, discountMode, discountInput, discountBaseTotal, discountPreviewAmount, openDiscountModal, applyDiscount, confirmDiscount,
                 shopIsOpen, toggleShopStatus, deleteOrder, voidHistoryOrder, deleteOrderItem, openPendingItemSelector, confirmPendingItemRemoval, toggleItemReady,
                 deleteAllOrdersByDate, isDeviceClockWrong, currentTab, frontTab, isDesktop, menuSettings, 
                 brandSettings, waitSettings, savedWaitMinutes, waitApplyScope, saveWaitSettings, waitSettingsSaveState, scheduledCapacitySettings, showBatchPickupModal, showScheduledOrdersModal, showScheduledSettingsModal, batchPickupMode, batchPickupMinutes, batchPickupTime, formatPickupTime, formatPickupTimeInput, scheduledTimeSlotOptions, scheduledTimeSelectOptions, getNextScheduledSlot, saveOrderPickupTime, lockOrderPickupTime, unlockOrderPickupTime, isPickupTimeLate, applyBatchPickupAdjustment, addonMergeOrder, addonMergeMethod, addonMergeParent, showAddonDelayPrompt, showAddonDelayPicker, addonDelaySelectedTime, addonDelaySuggestedTime, addonDelayMerging, openAddonMergePrompt, closeAddonMergePrompt, chooseAddonDelayNo, chooseAddonDelayYes, cancelAddonDelayPicker, confirmAddonDelayPicker,
