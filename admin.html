@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v2.22 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；後台多開分頁提醒＋回到頁面自動跳回今天 -->
+<!-- v2.23 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；後台多開分頁提醒＋回到頁面自動跳回今天 -->
 <!-- v2.19 2026-12-12 修改：報表每月存檔紀錄列表改月份選擇一行（選月份看該月營收總額／訂單數／下載 Excel，當月與舊月同口徑）；自動存檔搬移不動 -->
 <!-- v2.18 2026-12-12 修改：錯誤紀錄（五頁出錯自動記到 errorLogs，後台 footer「錯誤紀錄」可看最近 20 筆／清除）；已出餐快搜同號碼多筆可上一筆／下一筆 -->
 <!-- v1.6.1 2026-12-11 熱修：低庫存自動彈窗的監看移到 menuSettings 定義之後（v1.6 放在前面會提早讀取尚未建立的 menuSettings，造成整個後台空白打不開） -->
@@ -2559,7 +2559,7 @@ const saveFrontEndSettings = async () => {
         });
         if (!menuSaveResult.committed) throw new Error('菜單或庫存剛剛被改過，為了避免蓋掉最新庫存，請重新儲存一次。');
         menuSaveCommitted = true;
-        await update(rawDbRef(db), updates);
+        await update(dbRef(db), updates);
         const activeOrders = allOrders.value.filter(order => !order.isAddon && ['pending', 'paid', 'cancel_requested'].includes(order.status) && !order.pickupTimeLocked && !order.isScheduledOrder && !order.scheduledWasPromoted);
         const hasMissingPickupTimes = activeOrders.some(order => !Number(order.estimatedPickupAt));
         const shouldApplyToActive = waitApplyScope.value === 'active' && (nextWaitMinutes !== previousWaitMinutes || hasMissingPickupTimes);
