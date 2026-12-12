@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- v1.6.1 2026-12-11 熱修：低庫存自動彈窗的監看移到 menuSettings 定義之後（v1.6 放在前面會提早讀取尚未建立的 menuSettings，造成整個後台空白打不開） -->
+<!-- v2.14 2026-12-12 修改：取餐時間改自製 24 小時制欄位（不用瀏覽器 time 欄位，電腦不再顯示上午/下午擠爆框寬）；可打 1830 或 18:30 -->
 <!-- v2.13 2026-12-12 修改：低庫存提醒只提醒剩 1-5 份且上架中的商品，已售完自動下架的不再提醒 -->
 <!-- v2.12 2026-12-12 修改：製作中出餐區移到加點單下方、結帳附加服務上方，預設收合 -->
 <!-- v2.11 2026-12-11 修改：修分店模式圖片庫讀取路徑（原本讀根目錄、上傳寫 branches/，尖頭上傳後看不到） -->
@@ -182,7 +183,7 @@
                                 <span class="text-[11px] text-stone-400 whitespace-nowrap flex-shrink-0">下單 {{ order.timeString }}</span>
                                 <div v-if="!order.isAddon" class="flex items-center gap-1 min-w-0" @click.stop>
                                     <label class="text-[10px] text-stone-400 flex-shrink-0">取餐</label>
-                                    <select v-if="order.isScheduledOrder || order.pickupTimeLocked" :value="formatPickupTimeInput(order.estimatedPickupAt)" @change="saveOrderPickupTime(order, $event.target.value)" class="min-w-0 w-[68px] bg-stone-50 border border-stone-200 rounded-md px-1 py-1.5 text-[11px]"><option v-for="slot in scheduledTimeSelectOptions(order)" :key="slot" :value="slot">{{ slot }}</option></select><input v-else type="time" step="60" :value="formatPickupTimeInput(order.estimatedPickupAt)" @change="saveOrderPickupTime(order, $event.target.value)" class="min-w-0 w-[68px] bg-stone-50 border border-stone-200 rounded-md px-1 py-1.5 text-[11px]">
+                                    <select v-if="order.isScheduledOrder || order.pickupTimeLocked" :value="formatPickupTimeInput(order.estimatedPickupAt)" @change="saveOrderPickupTime(order, $event.target.value)" class="min-w-0 w-[68px] bg-stone-50 border border-stone-200 rounded-md px-1 py-1.5 text-[11px]"><option v-for="slot in scheduledTimeSelectOptions(order)" :key="slot" :value="slot">{{ slot }}</option></select><input v-else type="text" inputmode="numeric" maxlength="5" placeholder="18:30" :value="formatPickupTimeInput(order.estimatedPickupAt)" @change="saveOrderPickupTime(order, $event.target.value)" class="min-w-0 w-[72px] bg-stone-50 border border-stone-200 rounded-md px-1 py-1.5 text-[11px] text-center">
                                     <button @click.stop="order.pickupTimeLocked ? unlockOrderPickupTime(order) : lockOrderPickupTime(order)" :title="order.pickupTimeLocked ? '已預定時間，點一下解除' : '點一下預定這個取餐時間'" class="p-1.5 rounded-full flex-shrink-0" :class="order.pickupTimeLocked ? 'bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-400'"><span class="material-icons-round text-base pointer-events-none">{{ order.pickupTimeLocked ? 'alarm_on' : 'alarm' }}</span></button>
                                 </div>
                                 <div v-if="order.isAddon || order.isScheduledOrder || isPickupTimeLate(order)" class="ml-auto flex items-center gap-1 flex-shrink-0"><span v-if="order.isAddon" class="text-[10px] bg-orange-100 text-orange-600 px-2 py-1 rounded-full whitespace-nowrap">加點單</span><span v-if="order.isScheduledOrder" class="text-[10px] bg-amber-100 text-amber-800 px-2 py-1 rounded-full font-bold whitespace-nowrap">預定單</span><span v-if="isPickupTimeLate(order)" class="text-[10px] bg-red-100 text-red-700 px-2 py-1 rounded-full font-bold whitespace-nowrap">已到取餐時間</span></div>
@@ -270,7 +271,7 @@
                                 <span class="text-[11px] text-stone-400 whitespace-nowrap flex-shrink-0">下單 {{ order.timeString }}</span>
                                 <div v-if="!order.isAddon" class="flex items-center gap-1 min-w-0" @click.stop>
                                     <label class="text-[10px] text-stone-400 flex-shrink-0">取餐</label>
-                                    <select v-if="order.isScheduledOrder || order.pickupTimeLocked" :value="formatPickupTimeInput(order.estimatedPickupAt)" @change="saveOrderPickupTime(order, $event.target.value)" class="min-w-0 w-[60px] bg-white border border-red-100 rounded-md px-1 py-1 text-[11px]"><option v-for="slot in scheduledTimeSelectOptions(order)" :key="slot" :value="slot">{{ slot }}</option></select><input v-else type="time" step="60" :value="formatPickupTimeInput(order.estimatedPickupAt)" @change="saveOrderPickupTime(order, $event.target.value)" class="min-w-0 w-[60px] bg-white border border-red-100 rounded-md px-1 py-1 text-[11px]">
+                                    <select v-if="order.isScheduledOrder || order.pickupTimeLocked" :value="formatPickupTimeInput(order.estimatedPickupAt)" @change="saveOrderPickupTime(order, $event.target.value)" class="min-w-0 w-[60px] bg-white border border-red-100 rounded-md px-1 py-1 text-[11px]"><option v-for="slot in scheduledTimeSelectOptions(order)" :key="slot" :value="slot">{{ slot }}</option></select><input v-else type="text" inputmode="numeric" maxlength="5" placeholder="18:30" :value="formatPickupTimeInput(order.estimatedPickupAt)" @change="saveOrderPickupTime(order, $event.target.value)" class="min-w-0 w-[72px] bg-white border border-red-100 rounded-md px-1 py-1 text-[11px] text-center">
                                     <button @click.stop="order.pickupTimeLocked ? unlockOrderPickupTime(order) : lockOrderPickupTime(order)" :title="order.pickupTimeLocked ? '已預定時間，點一下解除' : '點一下預定這個取餐時間'" class="p-1 rounded-full flex-shrink-0" :class="order.pickupTimeLocked ? 'bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-400'"><span class="material-icons-round text-base pointer-events-none">{{ order.pickupTimeLocked ? 'alarm_on' : 'alarm' }}</span></button>
                                 </div>
                                 <div v-if="order.scheduledWasPromoted || order.status === 'cancel_requested' || order.cancelAllRequested || order.isScheduledOrder || isPickupTimeLate(order)" class="flex items-center gap-1 flex-shrink-0"><span v-if="order.scheduledWasPromoted" class="text-[10px] px-2 py-1 rounded-full font-bold bg-amber-100 text-amber-800 whitespace-nowrap">預定轉入</span><span v-if="order.status === 'cancel_requested'" class="text-[10px] px-2 py-1 rounded-full font-bold bg-amber-100 text-amber-800 whitespace-nowrap">取消申請中</span><span v-if="order.cancelAllRequested" class="text-[10px] px-2 py-1 rounded-full font-bold bg-stone-200 text-stone-600 whitespace-nowrap">已整單取消</span><span v-if="order.isScheduledOrder" class="text-[10px] px-2 py-1 rounded-full bg-amber-100 text-amber-800 font-bold whitespace-nowrap">預定 {{ formatPickupTime(order.estimatedPickupAt) }}</span><span v-if="isPickupTimeLate(order)" class="text-[10px] px-2 py-1 rounded-full bg-red-100 text-red-700 font-bold whitespace-nowrap">已到取餐時間</span></div>
@@ -394,7 +395,7 @@
                         <span class="text-xs font-bold text-stone-700 flex items-center gap-1"><span class="material-icons-round text-[14px] text-stone-500">list_alt</span> 出餐準備總覽</span>
                         <button @click="showPrepStats = false" class="text-stone-400 bg-stone-100 rounded-full w-5 h-5 flex items-center justify-center shadow-sm"><span class="material-icons-round text-xs">close</span></button>
                     </div>
-                    <div class="p-2 border-b border-stone-200 bg-white"><label class="block text-[10px] font-bold text-stone-500 mb-1">統計取餐時間截至</label><input type="time" v-model="prepOverviewCutoff" class="w-full border border-stone-200 bg-stone-50 rounded-lg px-2 py-1.5 text-xs"><p class="text-[9px] text-stone-400 mt-1">合計一般製作中與預定單待製作的未出餐份數</p></div>
+                    <div class="p-2 border-b border-stone-200 bg-white"><label class="block text-[10px] font-bold text-stone-500 mb-1">統計取餐時間截至</label><input type="text" inputmode="numeric" maxlength="5" placeholder="23:59" v-model="prepOverviewCutoff" class="w-full border border-stone-200 bg-stone-50 rounded-lg px-2 py-1.5 text-xs text-center"><p class="text-[9px] text-stone-400 mt-1">合計一般製作中與預定單待製作的未出餐份數</p></div>
                     <div class="flex-1 overflow-y-auto p-2 space-y-2 nav-scrollbar">
                         <div v-if="preparationStats.length === 0" class="text-center text-stone-400 text-xs mt-6">
                             目前沒有待做品項
@@ -1295,7 +1296,7 @@
             <div class="p-4 space-y-3">
                 <div class="grid grid-cols-2 gap-2"><button @click="batchPickupMode='shift'" class="py-2 rounded-full border text-sm font-bold" :class="batchPickupMode==='shift' ? 'bg-primary text-white border-primary' : 'bg-stone-50 text-stone-600 border-stone-200'">提前／延後分鐘數</button><button @click="batchPickupMode='set'" class="py-2 rounded-full border text-sm font-bold" :class="batchPickupMode==='set' ? 'bg-primary text-white border-primary' : 'bg-stone-50 text-stone-600 border-stone-200'">統一設定時間</button></div>
                 <div v-if="batchPickupMode==='shift'"><label class="block text-xs text-stone-500 font-bold mb-1">分鐘數（正數延後時間、負數提前時間）</label><div class="flex items-center gap-2"><button type="button" @click="batchPickupMinutes = Number(batchPickupMinutes || 0) - 5" class="w-12 h-11 rounded-full border border-stone-200 bg-stone-50 font-bold">−5</button><input type="number" step="5" inputmode="numeric" v-model.number="batchPickupMinutes" class="min-w-0 flex-1 border border-stone-200 bg-stone-50 rounded-lg p-3 text-sm text-center"><button type="button" @click="batchPickupMinutes = Number(batchPickupMinutes || 0) + 5" class="w-12 h-11 rounded-full border border-stone-200 bg-stone-50 font-bold">+5</button></div></div>
-                <div v-else><label class="block text-xs text-stone-500 font-bold mb-1">統一預計取餐時間</label><input type="time" v-model="batchPickupTime" class="w-full border border-stone-200 bg-stone-50 rounded-lg p-3 text-sm"></div>
+                <div v-else><label class="block text-xs text-stone-500 font-bold mb-1">統一預計取餐時間</label><input type="text" inputmode="numeric" maxlength="5" placeholder="例如 18:30（24 小時制）" v-model="batchPickupTime" class="w-full border border-stone-200 bg-stone-50 rounded-lg p-3 text-sm text-center"></div>
                 <p class="text-[10px] text-stone-400">已固定的預定單不會被修改，也不會列入順序檢查；只檢查一般訂單之間的取餐時間順序。</p>
                 <div class="flex gap-2"><button @click="showBatchPickupModal=false" class="flex-1 py-2.5 rounded-full border border-stone-200 text-stone-600 text-sm font-bold">取消</button><button @click="applyBatchPickupAdjustment" class="flex-1 py-2.5 rounded-full bg-primary text-white text-sm font-bold">確定調整</button></div>
             </div>
@@ -1353,7 +1354,7 @@
             </div>
             <label class="block text-xs font-bold text-stone-500 mt-3 mb-1">選擇新的取餐時間</label>
             <select v-if="addonMergeParent.isScheduledOrder || addonMergeParent.pickupTimeLocked" v-model="addonDelaySelectedTime" class="w-full min-w-0 max-w-full bg-stone-50 border border-stone-200 rounded-lg px-2 py-2.5 text-sm font-bold"><option v-for="slot in scheduledTimeSelectOptions(addonMergeParent)" :key="slot" :value="slot">{{ slot }}</option></select>
-            <input v-else v-model="addonDelaySelectedTime" type="time" step="60" class="block w-full min-w-0 max-w-full box-border appearance-none bg-stone-50 border border-stone-200 rounded-lg px-1.5 py-2.5 text-sm font-bold" style="width:100%;max-width:100%;min-width:0;box-sizing:border-box;-webkit-appearance:none;appearance:none">
+            <input v-else v-model="addonDelaySelectedTime" type="text" inputmode="numeric" maxlength="5" placeholder="例如 18:30（24 小時制）" class="block w-full min-w-0 max-w-full box-border bg-stone-50 border border-stone-200 rounded-lg px-1.5 py-2.5 text-sm font-bold text-center">
             <p v-if="addonMergeParent.isScheduledOrder || addonMergeParent.pickupTimeLocked" class="text-[11px] text-amber-700 mt-2">預定單只能選整點／半點，改時間會檢查該時段容量，額滿會維持原時間。</p>
             <p v-else class="text-[11px] text-stone-400 mt-2">一般訂單改時間後，後面沒固定時間的一般訂單會跟著往後順延（跟在製作中手動改時間一樣）。</p>
             <div class="flex gap-2 mt-4">
@@ -3769,7 +3770,7 @@ ${itemSummary || '取消品項'}
                 const order = addonMergeOrder.value;
                 const parent = addonMergeParent.value;
                 const method = addonMergeMethod.value;
-                const selected = String(addonDelaySelectedTime.value || '');
+                const selected = normalizeTimeInput(addonDelaySelectedTime.value);
                 if (!order || !parent || !/^\d{2}:\d{2}$/.test(selected)) { alert('請先選擇新的取餐時間。'); return; }
                 if (addonDelayMerging.value) return;
                 addonDelayMerging.value = true;
@@ -4088,6 +4089,14 @@ const formatPickupTime = (timestamp) => {
     if (!value) return '未設定';
     return new Date(value).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
 };
+const normalizeTimeInput = (value) => {
+    const raw = String(value || '').trim().replace(/[^0-9:]/g, '');
+    const m = raw.match(/^(\d{1,2}):?(\d{2})$/);
+    if (!m) return '';
+    const h = Number(m[1]), min = Number(m[2]);
+    if (h > 23 || min > 59) return '';
+    return `${String(h).padStart(2,'0')}:${String(min).padStart(2,'0')}`;
+};
 const formatPickupTimeInput = (timestamp) => {
     const value = Number(timestamp);
     if (!value) return '';
@@ -4122,8 +4131,8 @@ const saveOrderPickupTime = async (order, value) => {
     const waitMinutes = Number(waitSettings.value.estimatedWaitMinutes) || 0;
     const createdAt = Number(order?.createdAt) || Date.now();
     const baseTimestamp = Number(order?.estimatedPickupAt) || createdAt;
-    const timeParts = String(value || '').match(/^(\d{2}):(\d{2})$/);
-    if (!order?.key || !timeParts) { alert('請選擇正確的預計取餐時間。'); return; }
+    const timeParts = normalizeTimeInput(value).match(/^(\d{2}):(\d{2})$/);
+    if (!order?.key || !timeParts) { alert('請輸入正確的取餐時間，例如 18:30（24 小時制）。'); return; }
     const pickupDate = new Date(baseTimestamp);
     pickupDate.setHours(Number(timeParts[1]), Number(timeParts[2]), 0, 0);
     const timestamp = pickupDate.getTime();
@@ -4322,7 +4331,7 @@ const applyBatchPickupAdjustment = async () => {
     if (!active.length) { alert('目前沒有可批次調整的沒固定時間訂單。'); return; }
     let targetTime = null;
     if (batchPickupMode.value === 'set') {
-        const timeParts = String(batchPickupTime.value || '').match(/^(\d{2}):(\d{2})$/);
+        const timeParts = normalizeTimeInput(batchPickupTime.value).match(/^(\d{2}):(\d{2})$/);
         if (!timeParts) { alert('請先選擇統一預計取餐時間。'); return; }
         const referenceOrder = active[0];
         const referenceTimestamp = Number(referenceOrder.estimatedPickupAt) || Number(referenceOrder.createdAt) || Date.now();
