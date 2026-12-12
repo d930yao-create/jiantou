@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <!-- v1.6 2026-12-12 修改：可取餐時加「我已取餐，回首頁」按鈕（匿名登入後更新訂單，失敗靜默由店員手動確認）；錯誤紀錄（出錯自動記到 errorLogs） -->
     <!-- v1.5 2026-12-11 修改：分店模式（branchMode 時讀 branches/A|B） -->
     <!-- v1.4 2026-12-11 修改：提醒詞改白話（已取餐結案→已經取餐完成了、待付款→還沒付款、櫃檯→櫃台統一） -->
     <!-- v1.3 2026-12-11 修改：拿掉手動輸入／更換號碼追蹤，掃 QR 是哪一單就只看哪一單；沒帶單號進來時只提示掃 QR -->
@@ -201,6 +202,12 @@
                 <p v-if="isOrderReady" class="text-center text-xl font-bold text-[#A87550] mb-5 animate-pulse">
                     🎉 餐點好囉！請前往櫃台取餐
                 </p>
+                <button
+                    @click="confirmPickupAndHome"
+                    v-if="trackedOrder?.status === 'done'"
+                    class="w-full mb-5 py-4 bg-emerald-600 text-white rounded-xl text-lg font-bold active:scale-95 transition-transform shadow-lg flex items-center justify-center gap-2">
+                    <span class="material-icons-round">check_circle</span> 我已取餐，回首頁
+                </button>
 
                 <!-- 候餐保留畫面提醒 -->
                 <div v-else class="bg-orange-50/60 border border-orange-100 p-4 rounded-xl mb-5">
@@ -297,7 +304,8 @@
 <script type="module">
     import { createApp, ref, computed, onMounted, watch } from 'https://unpkg.com/vue@3.5.13/dist/vue.esm-browser.js';
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-    import { getDatabase, ref as rawDbRef, onValue, get, query, orderByChild, equalTo } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+    import { getDatabase, ref as rawDbRef, onValue, get, query, orderByChild, equalTo, update, push } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 
     function applyBrandThemeColor(inputColor) {
         const hex = /^#[0-9a-fA-F]{6}$/.test(inputColor || '') ? inputColor : '#9E5A5A';
@@ -347,8 +355,9 @@
         root.style.setProperty('--color-primary-contrast', l > 0.62 ? '#292524' : '#ffffff');
     }
 
-    const app = initializeApp(window.MARKET_CONFIG.firebase);
+    const app = initializeApp(window.MARKET_CONFIG.firebase, 'market-customer'); // 與點餐頁同名，同一支手機共用匿名登入身分，「我已取餐」才更新得到自己的訂單
     const db = getDatabase(app);
+    const auth = getAuth(app);
     const branchMode = window.MARKET_CONFIG.branchMode === true;
     const branchId = branchMode ? (new URLSearchParams(window.location.search).get('branch') === 'B' ? 'B' : 'A') : null;
     const branchRootPath = branchMode ? `branches/${branchId}` : '';
@@ -358,6 +367,36 @@
         if (path === 'sharedImageLibrary') return rawDbRef(database, 'branches/sharedImageLibrary');
         return rawDbRef(database, path ? `${branchRootPath}/${path}` : branchRootPath);
     };
+
+    // 錯誤紀錄：頁面出錯自動記到 errorLogs，方便事後查原因；寫入失敗靜默忽略，不影響客人／店員操作、不跳提醒
+    const __errorLogSeen = {};
+    const reportPageError = (message, stack) => {
+        try {
+            const msg = String(message || '未知錯誤').slice(0, 500);
+            const now = Date.now();
+            if (__errorLogSeen[msg] && now - __errorLogSeen[msg] < 60000) return; // 同一錯誤 60 秒內只記一次，防洗版
+            __errorLogSeen[msg] = now;
+            push(dbRef(db, 'errorLogs'), {
+                page: 'track',
+                message: msg,
+                stack: String(stack || '').slice(0, 1000),
+                url: String(window.location.href).slice(0, 500),
+                userAgent: String(navigator.userAgent || '').slice(0, 300),
+                createdAt: now
+            }).catch(() => {});
+        } catch (e) { /* 靜默 */ }
+    };
+    window.addEventListener('error', (e) => reportPageError(e.message || (e.error && e.error.message), e.error && e.error.stack));
+    window.addEventListener('unhandledrejection', (e) => reportPageError((e.reason && e.reason.message) || e.reason, e.reason && e.reason.stack));
+
+    const ensureCustomerAuth = () => new Promise((resolve, reject) => {
+        let unsubscribe = () => {};
+        unsubscribe = onAuthStateChanged(auth, async user => {
+            unsubscribe();
+            try { resolve(user || (await signInAnonymously(auth)).user); }
+            catch (error) { reject(error); }
+        }, error => { unsubscribe(); reject(error); });
+    });
 
     const STORAGE_NUMBER_KEY = 'market_pure_tracked_number';
     const STORAGE_ORDER_KEY = 'market_pure_tracked_order_key';
@@ -400,6 +439,7 @@
             const pickupTimeUpdated = ref(false);
 
             let trackedOrderUnsubscribe = null;
+            let trackedOrderKey = null;
             let hasNotifiedCurrentOrder = false;
 
             const effectiveStatus = computed(() => {
@@ -467,6 +507,7 @@
                     trackedOrderUnsubscribe();
                     trackedOrderUnsubscribe = null;
                 }
+                trackedOrderKey = orderKey;
                 localStorage.setItem(STORAGE_ORDER_KEY, orderKey);
 
                 trackedOrderUnsubscribe = onValue(dbRef(db, `pickupLookup/${orderKey}`), (snapshot) => {
@@ -572,6 +613,21 @@
                 await lookupAndTrackNumber(tempTrackInput.value, false);
             };
 
+            const confirmPickupAndHome = async () => {
+                // 客人自己確認已取餐：後台會自動變已取餐；更新失敗也不擋客人回首頁，店員仍可手動確認
+                try {
+                    if (trackedOrderKey && trackedOrder.value?.status === 'done') {
+                        await ensureCustomerAuth();
+                        await update(dbRef(db), {
+                            [`orders/${trackedOrderKey}/status`]: 'archived',
+                            [`orders/${trackedOrderKey}/archivedAt`]: Date.now(),
+                            [`orders/${trackedOrderKey}/archivedBy`]: 'customer'
+                        });
+                    }
+                } catch (error) { console.warn('客人確認取餐更新失敗，改由店員手動確認：', error); }
+                stopTracking();
+            };
+
             const stopTracking = () => {
                 if (trackedOrderUnsubscribe) {
                     trackedOrderUnsubscribe();
@@ -579,6 +635,7 @@
                 }
                 trackedNumber.value = null;
                 trackedOrder.value = null;
+                trackedOrderKey = null;
                 trackedOrderEnded.value = false;
                 isTrackedNumberCalled.value = false;
                 showPickupModal.value = false;
@@ -722,6 +779,7 @@
                 formatPickupTime,
                 startTracking,
                 stopTracking,
+                confirmPickupAndHome,
                 closePickupModal,
                 getProgressStep,
                 getStatusText,

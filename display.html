@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>市集叫號顯示器 (滿版大字版)</title>
+    <!-- v1.4 2026-12-12 修改：錯誤紀錄（頁面出錯自動記到 errorLogs，後台「錯誤紀錄」可查） -->
     <!-- v1.3 2026-12-11 修改：分店模式（branchMode 時讀 branches/A|B） -->
     <!-- v1.2 2026-12-11 修改：櫃檯→櫃台統一寫法 -->
     <!-- v1.1 2026-12-11 修改：Vue 固定 3.5.13（跟後台一樣，避免 unpkg 的 vue@3 日後升大版壞掉），其餘不動 -->
@@ -103,7 +104,7 @@
 <script type="module">
     import { createApp, ref, computed, onMounted, watch } from 'https://unpkg.com/vue@3.5.13/dist/vue.esm-browser.js';
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-    import { getDatabase, ref as rawDbRef, onValue } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+    import { getDatabase, ref as rawDbRef, onValue, push } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
 
     // 🚀 統一從這裡抓資料！
 
@@ -165,6 +166,27 @@
         if (path === 'sharedImageLibrary') return rawDbRef(database, 'branches/sharedImageLibrary');
         return rawDbRef(database, path ? `${branchRootPath}/${path}` : branchRootPath);
     };
+
+    // 錯誤紀錄：頁面出錯自動記到 errorLogs，方便事後查原因；寫入失敗靜默忽略，不影響客人／店員操作、不跳提醒
+    const __errorLogSeen = {};
+    const reportPageError = (message, stack) => {
+        try {
+            const msg = String(message || '未知錯誤').slice(0, 500);
+            const now = Date.now();
+            if (__errorLogSeen[msg] && now - __errorLogSeen[msg] < 60000) return; // 同一錯誤 60 秒內只記一次，防洗版
+            __errorLogSeen[msg] = now;
+            push(dbRef(db, 'errorLogs'), {
+                page: 'display',
+                message: msg,
+                stack: String(stack || '').slice(0, 1000),
+                url: String(window.location.href).slice(0, 500),
+                userAgent: String(navigator.userAgent || '').slice(0, 300),
+                createdAt: now
+            }).catch(() => {});
+        } catch (e) { /* 靜默 */ }
+    };
+    window.addEventListener('error', (e) => reportPageError(e.message || (e.error && e.error.message), e.error && e.error.stack));
+    window.addEventListener('unhandledrejection', (e) => reportPageError((e.reason && e.reason.message) || e.reason, e.reason && e.reason.stack));
 
 
     createApp({

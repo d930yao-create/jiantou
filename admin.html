@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v2.16 2026-12-12 修改：錯誤紀錄（五頁出錯自動記到 errorLogs，後台 footer「錯誤紀錄」可看最近 20 筆／清除）；已出餐快搜同號碼多筆可上一筆／下一筆 -->
 <!-- v1.6.1 2026-12-11 熱修：低庫存自動彈窗的監看移到 menuSettings 定義之後（v1.6 放在前面會提早讀取尚未建立的 menuSettings，造成整個後台空白打不開） -->
 <!-- v2.15 2026-12-12 修改：登入失敗白話訊息（帳密錯誤/網路/次數太多/帳號停用分開講）、登入中鎖按鈕、密碼顯示切換 -->
 <!-- v2.14 2026-12-12 修改：取餐時間改自製 24 小時制欄位（不用瀏覽器 time 欄位，電腦不再顯示上午/下午擠爆框寬）；可打 1830 或 18:30 -->
@@ -438,6 +439,11 @@
                         <input v-model="orderSearchNumber" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="輸入號碼找已出餐訂單" class="flex-1 min-w-0 bg-white border border-stone-300 rounded-full px-3 py-1.5 text-sm outline-none focus:border-primary" @keyup.enter="searchOrderByNumber">
                         <button @click="searchOrderByNumber" class="px-3 py-1.5 rounded-full bg-stone-800 text-white text-xs font-bold flex-shrink-0">找訂單</button>
                     </div>
+                    <div v-if="orderSearchMatches.length > 1" class="flex items-center justify-center gap-2 mt-1.5">
+                        <button @click="stepOrderSearch(-1)" class="px-2.5 py-1 rounded-full bg-white border border-stone-300 text-stone-600 text-[11px] font-bold flex-shrink-0">上一筆</button>
+                        <span class="text-[11px] font-bold text-stone-500">共 {{ orderSearchMatches.length }} 筆・第 {{ orderSearchIndex + 1 }} 筆</span>
+                        <button @click="stepOrderSearch(1)" class="px-2.5 py-1 rounded-full bg-white border border-stone-300 text-stone-600 text-[11px] font-bold flex-shrink-0">下一筆</button>
+                    </div>
                 </header>
                 <div class="flex-1 overflow-y-auto p-2 space-y-2 bg-stone-50/50">
                     <article v-for="order in historyOrders" :key="order.key" :id="'order-' + order.key" class="p-3 bg-white rounded-xl border border-stone-200 shadow-sm text-sm" :class="highlightedOrderKey === order.key ? 'ring-4 ring-amber-400' : ''">
@@ -641,6 +647,9 @@
             </button>
             <button @click="posAddonParent = null; isPosModalOpen = true" class="flex-shrink-0 whitespace-nowrap text-xs text-stone-600 font-bold flex items-center gap-1 px-3 py-2 bg-stone-200 rounded-full active:scale-95">
                 <span class="material-icons-round text-sm">point_of_sale</span> 現場點餐
+            </button>
+            <button @click="openErrorLogModal" class="flex-shrink-0 whitespace-nowrap text-xs text-stone-500 font-bold flex items-center gap-1 px-3 py-2 bg-stone-100 rounded-full active:scale-95">
+                <span class="material-icons-round text-sm">bug_report</span> 錯誤紀錄
             </button>
             <button @click="logout" class="flex-shrink-0 whitespace-nowrap text-xs text-stone-400 underline px-2 py-2">登出</button>
         </footer>
@@ -1412,6 +1421,27 @@
         </section>
     </div>
 
+    <div v-if="showErrorLogModal" class="fixed inset-0 bg-black/60 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm" @click.self="showErrorLogModal=false">
+        <section class="bg-[#FDFBF7] w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl flex flex-col h-[85vh] sm:h-[75vh] shadow-2xl animate-[slideUp_0.3s_ease-out] overflow-hidden">
+            <header class="bg-stone-800 p-4 text-white flex justify-between items-center flex-shrink-0">
+                <h2 class="text-lg font-bold flex items-center gap-2"><span class="material-icons-round">bug_report</span> 錯誤紀錄</h2>
+                <button @click="showErrorLogModal=false" class="text-stone-300 transition-colors"><span class="material-icons-round">close</span></button>
+            </header>
+            <p class="text-[11px] text-stone-400 px-4 pt-3">系統出錯時會自動記在這裡（最近 20 筆）。有問題時把畫面截圖傳給維護人員，就能查原因。</p>
+            <div class="flex-1 overflow-y-auto p-3 space-y-2">
+                <article v-for="log in errorLogList" :key="log.key" class="p-3 bg-white rounded-xl border border-stone-200 shadow-sm">
+                    <div class="flex justify-between items-center gap-2 mb-1">
+                        <span class="text-[10px] px-2 py-0.5 rounded-full bg-red-50 text-red-600 font-bold">{{ { admin: '後台', index: '客人點餐', track: '取餐追蹤', menu: '菜單頁', display: '叫號器' }[log.page] || log.page }}</span>
+                        <span class="text-[11px] text-stone-400">{{ formatRecordTime(log.createdAt) }}</span>
+                    </div>
+                    <p class="text-xs text-stone-700 break-words">{{ log.message }}</p>
+                </article>
+                <p v-if="!errorLogList.length" class="text-center text-xs text-stone-400 py-8">目前沒有錯誤紀錄，系統正常。</p>
+            </div>
+            <footer class="p-3 border-t border-stone-100 flex-shrink-0"><button v-if="errorLogList.length" @click="clearErrorLogs" class="w-full py-2.5 rounded-full bg-white border border-red-200 text-red-500 text-sm font-bold">清除全部紀錄</button></footer>
+        </section>
+    </div>
+
     <div v-if="showSearchModal" class="fixed inset-0 bg-black/60 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm" @click.self="showSearchModal=false">
         <section class="bg-[#FDFBF7] w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl flex flex-col h-[85vh] sm:h-[75vh] shadow-2xl animate-[slideUp_0.3s_ease-out] overflow-hidden">
             <header class="bg-stone-800 p-4 text-white flex justify-between items-center flex-shrink-0">
@@ -1570,6 +1600,27 @@
         if (path === 'sharedImageLibrary') return rawDbRef(database, 'branches/sharedImageLibrary');
         return rawDbRef(database, path ? `${branchRootPath}/${path}` : branchRootPath);
     };
+
+    // 錯誤紀錄：頁面出錯自動記到 errorLogs，方便事後查原因；寫入失敗靜默忽略，不影響客人／店員操作、不跳提醒
+    const __errorLogSeen = {};
+    const reportPageError = (message, stack) => {
+        try {
+            const msg = String(message || '未知錯誤').slice(0, 500);
+            const now = Date.now();
+            if (__errorLogSeen[msg] && now - __errorLogSeen[msg] < 60000) return; // 同一錯誤 60 秒內只記一次，防洗版
+            __errorLogSeen[msg] = now;
+            push(dbRef(db, 'errorLogs'), {
+                page: 'admin',
+                message: msg,
+                stack: String(stack || '').slice(0, 1000),
+                url: String(window.location.href).slice(0, 500),
+                userAgent: String(navigator.userAgent || '').slice(0, 300),
+                createdAt: now
+            }).catch(() => {});
+        } catch (e) { /* 靜默 */ }
+    };
+    window.addEventListener('error', (e) => reportPageError(e.message || (e.error && e.error.message), e.error && e.error.stack));
+    window.addEventListener('unhandledrejection', (e) => reportPageError((e.reason && e.reason.message) || e.reason, e.reason && e.reason.stack));
 
     const auth = getAuth(app);
     const createTrackingToken = () => {
@@ -1737,19 +1788,53 @@ const moveCategoryDown = (idx) => {
             const orderSearchNumber = ref('');
             const highlightedOrderKey = ref(null);
             let highlightTimer = null;
+            const orderSearchMatches = ref([]);
+            const orderSearchIndex = ref(0);
+            const focusOrderSearchMatch = () => {
+                const target = orderSearchMatches.value[orderSearchIndex.value];
+                if (!target) return;
+                currentTab.value = 'history'; expandedHistoryOrders.value[target.key] = true;
+                highlightedOrderKey.value = target.key;
+                if (highlightTimer) clearTimeout(highlightTimer);
+                highlightTimer = setTimeout(() => { highlightedOrderKey.value = null; }, 3000);
+                nextTick(() => { document.getElementById('order-' + target.key)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+            };
             const searchOrderByNumber = () => {
                 const num = String(orderSearchNumber.value || '').trim();
                 if (!num) { alert('請先輸入取餐號碼。'); return; }
                 const priority = { done: 0, archived: 1 };
                 const matches = filteredOrders.value.filter(o => String(o.number) === num && priority[o.status] !== undefined)
                     .sort((a, b) => (priority[a.status] - priority[b.status]) || ((b.createdAt || 0) - (a.createdAt || 0)));
-                if (!matches.length) { alert(`已出餐裡找不到 #${num}，這張可能還沒叫號。查全部訂單請用下面「搜尋訂單」。`); return; }
-                const target = matches[0];
-                currentTab.value = 'history'; expandedHistoryOrders.value[target.key] = true;
-                highlightedOrderKey.value = target.key;
-                if (highlightTimer) clearTimeout(highlightTimer);
-                highlightTimer = setTimeout(() => { highlightedOrderKey.value = null; }, 3000);
-                nextTick(() => { document.getElementById('order-' + target.key)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+                if (!matches.length) { orderSearchMatches.value = []; alert(`已出餐裡找不到 #${num}，這張可能還沒叫號。查全部訂單請用下面「搜尋訂單」。`); return; }
+                // 同號碼可能有多筆：先跳第一筆（還沒取餐優先、新的優先），再用上一筆／下一筆逐筆看
+                orderSearchMatches.value = matches.map(o => ({ key: o.key, number: o.number }));
+                orderSearchIndex.value = 0;
+                focusOrderSearchMatch();
+            };
+            const stepOrderSearch = (delta) => {
+                const total = orderSearchMatches.value.length;
+                if (total < 2) return;
+                orderSearchIndex.value = (orderSearchIndex.value + delta + total) % total;
+                focusOrderSearchMatch();
+            };
+            // 錯誤紀錄：看最近 20 筆（系統出錯時自動記錄，方便查原因）
+            const showErrorLogModal = ref(false);
+            const errorLogList = ref([]);
+            const openErrorLogModal = async () => {
+                showErrorLogModal.value = true;
+                try {
+                    const snap = await get(dbRef(db, 'errorLogs'));
+                    const data = snap.val() || {};
+                    errorLogList.value = Object.entries(data)
+                        .map(([key, v]) => ({ key, ...(v || {}) }))
+                        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+                        .slice(0, 20);
+                } catch (e) { errorLogList.value = []; }
+            };
+            const clearErrorLogs = async () => {
+                if (!confirm('確定清除全部錯誤紀錄嗎？')) return;
+                try { await remove(dbRef(db, 'errorLogs')); errorLogList.value = []; }
+                catch (e) { alert('清除失敗，請再試一次。'); }
             };
             const waitSettings = ref({ showWaitingCount: false, showEstimatedWait: false, estimatedWaitMinutes: 20 });
             const savedWaitMinutes = ref(20);
@@ -4644,7 +4729,7 @@ const toggleItemReady = (order, itemIndex) => changeItemServed(order, itemIndex,
                 posCartCount, posCartTotal, addPosCart, confirmPosAddOptions, handlePosSelect, isPosOptionSelected, increasePosCart, decreasePosCart, removePosCartItem, clearPosCart, handlePosPhoneSuffixInput, isPosSubmitting, submitPosOrder, updateOrderNote,
                 showPosTrackingQr, posTrackingQrDataUrl, posTrackingNumber,
                 openOrderTrackingQr,
-                recallOrder, marqueeSettings, showPrepStats, preparationStats, prepOverviewCutoff, expandedPrepItems, togglePrepItem, expandedServedItems, expandedHistoryOrders, branchMode, branchId, switchBranch, orderSearchNumber, highlightedOrderKey, searchOrderByNumber, prepAlertRules, addPrepAlertRule, removePrepAlertRule, togglePrepAlertProduct, getPrepAlertRuleCount,
+                recallOrder, marqueeSettings, showPrepStats, preparationStats, prepOverviewCutoff, expandedPrepItems, togglePrepItem, expandedServedItems, expandedHistoryOrders, branchMode, branchId, switchBranch, orderSearchNumber, highlightedOrderKey, searchOrderByNumber, orderSearchMatches, orderSearchIndex, stepOrderSearch, showErrorLogModal, errorLogList, openErrorLogModal, clearErrorLogs, prepAlertRules, addPrepAlertRule, removePrepAlertRule, togglePrepAlertProduct, getPrepAlertRuleCount,
                 showSearchModal, searchQuery, searchStatus, searchResults, isMenuCompactMode, selectedMenuCategory, filteredMenuSettings, inactiveMenuSettings, moveMenuUpFiltered, moveMenuDownFiltered, moveCategoryUp, moveCategoryDown, scrollToTop,
                 activeCategoryTab, isMenuNoticeOpen, checkoutSettings, checkoutGroups, sharedImageLibrary, showImagePicker, imagePickerTarget, newLibraryImage, imageLibraryMessage, openImagePicker, closeImagePicker, selectLibraryImage, addLibraryImage, uploadLibraryImage, copyImageUrl, deleteLibraryImage, addCheckoutGroup, removeCheckoutGroup, addCheckoutGroupOption, removeCheckoutGroupOption, activeCheckoutOptions, checkoutOptionGroups, posSelectedCheckoutOptions, togglePosCheckoutOption, posFinalTotal, isPosCheckoutOptionsOpen, isPosModalOpen, isPosCheckoutView, posAddonParent, openPosAddon, isConnected,
             };

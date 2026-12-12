@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.10 2026-12-12 修改：錯誤紀錄（頁面出錯自動記到 errorLogs，後台「錯誤紀錄」可查） -->
 <!-- v1.9 2026-12-11 修改：分店模式（branchMode 時資料讀寫 branches/A|B、本機紀錄依分店區隔） -->
 <!-- v1.8 2026-12-11 修改：餐點可取餐時按鈕改「我已取餐，回首頁」，客人按了後台自動變已取餐（需新版 Rules）；更新失敗不擋回首頁，店員仍可手動確認 -->
 <!-- v1.7 2026-12-11 修改：提醒詞改白話（微調單號→取餐號碼改成、安全連線→網路連不上、精準刪除→到明細裡刪、移除訂單→這張單就不見了、櫃檯→櫃台統一） -->
@@ -576,6 +577,27 @@
         if (path === 'sharedImageLibrary') return rawDbRef(database, 'branches/sharedImageLibrary');
         return rawDbRef(database, path ? `${branchRootPath}/${path}` : branchRootPath);
     };
+
+    // 錯誤紀錄：頁面出錯自動記到 errorLogs，方便事後查原因；寫入失敗靜默忽略，不影響客人／店員操作、不跳提醒
+    const __errorLogSeen = {};
+    const reportPageError = (message, stack) => {
+        try {
+            const msg = String(message || '未知錯誤').slice(0, 500);
+            const now = Date.now();
+            if (__errorLogSeen[msg] && now - __errorLogSeen[msg] < 60000) return; // 同一錯誤 60 秒內只記一次，防洗版
+            __errorLogSeen[msg] = now;
+            push(dbRef(db, 'errorLogs'), {
+                page: 'index',
+                message: msg,
+                stack: String(stack || '').slice(0, 1000),
+                url: String(window.location.href).slice(0, 500),
+                userAgent: String(navigator.userAgent || '').slice(0, 300),
+                createdAt: now
+            }).catch(() => {});
+        } catch (e) { /* 靜默 */ }
+    };
+    window.addEventListener('error', (e) => reportPageError(e.message || (e.error && e.error.message), e.error && e.error.stack));
+    window.addEventListener('unhandledrejection', (e) => reportPageError((e.reason && e.reason.message) || e.reason, e.reason && e.reason.stack));
 
 
     createApp({
