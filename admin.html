@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- v1.6.1 2026-12-11 熱修：低庫存自動彈窗的監看移到 menuSettings 定義之後（v1.6 放在前面會提早讀取尚未建立的 menuSettings，造成整個後台空白打不開） -->
+<!-- v2.13 2026-12-12 修改：低庫存提醒只提醒剩 1-5 份且上架中的商品，已售完自動下架的不再提醒 -->
 <!-- v2.12 2026-12-12 修改：製作中出餐區移到加點單下方、結帳附加服務上方，預設收合 -->
 <!-- v2.11 2026-12-11 修改：修分店模式圖片庫讀取路徑（原本讀根目錄、上傳寫 branches/，尖頭上傳後看不到） -->
 <!-- v2.10 2026-12-11 修改：圖片庫上傳按鈕修 iPhone Safari 點了沒反應（hidden 改 sr-only）、上傳失敗跳提醒 -->
@@ -1126,7 +1127,7 @@
     <div v-if="showLowStockModal" class="fixed inset-0 z-[90] bg-black/50 flex items-end sm:items-center justify-center p-3" @click.self="showLowStockModal=false">
         <section class="w-full max-w-md max-h-[75vh] bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col">
             <header class="p-4 bg-amber-50 border-b border-amber-100 flex items-center justify-between">
-                <div><h3 class="font-bold text-amber-900">低庫存提醒</h3><p class="text-xs text-amber-700 mt-1">以下商品庫存為 0–5 份</p></div>
+                <div><h3 class="font-bold text-amber-900">低庫存提醒</h3><p class="text-xs text-amber-700 mt-1">以下商品庫存剩 1–5 份（已售完下架的不提醒）</p></div>
                 <button @click="showLowStockModal=false" class="w-10 h-10 rounded-full bg-white text-stone-500" aria-label="關閉"><span class="material-icons-round">close</span></button>
             </header>
             <div class="p-3 overflow-y-auto space-y-2">
@@ -1594,7 +1595,7 @@ const toggleMenuItemActive = (item) => {
     delete item.stockAutoDisabled;
 };
 const lowStockItems = computed(() => menuSettings.value.filter(item =>
-    (item.active !== false || item.stockAutoDisabled === true) && item.stock !== null && item.stock !== undefined && item.stock !== '' && Number(item.stock) >= 0 && Number(item.stock) <= 5
+    item.active !== false && item.stock !== null && item.stock !== undefined && item.stock !== '' && Number(item.stock) >= 1 && Number(item.stock) <= 5
 ));
 
  
