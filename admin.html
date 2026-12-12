@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v2.20 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；後台多開分頁提醒＋回到頁面自動跳回今天 -->
+<!-- v2.21 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；後台多開分頁提醒＋回到頁面自動跳回今天 -->
 <!-- v2.19 2026-12-12 修改：報表每月存檔紀錄列表改月份選擇一行（選月份看該月營收總額／訂單數／下載 Excel，當月與舊月同口徑）；自動存檔搬移不動 -->
 <!-- v2.18 2026-12-12 修改：錯誤紀錄（五頁出錯自動記到 errorLogs，後台 footer「錯誤紀錄」可看最近 20 筆／清除）；已出餐快搜同號碼多筆可上一筆／下一筆 -->
 <!-- v1.6.1 2026-12-11 熱修：低庫存自動彈窗的監看移到 menuSettings 定義之後（v1.6 放在前面會提早讀取尚未建立的 menuSettings，造成整個後台空白打不開） -->
@@ -1918,6 +1918,7 @@ const moveCategoryDown = (idx) => {
                     setTimeout(() => { waitSettingsSaveState.value = ''; }, 3000);
                 } catch (error) {
                     waitSettingsSaveState.value = '儲存失敗，請再試一次';
+                    reportPageError(error?.message || error, error?.stack);
                     alert('預估等候時間儲存失敗：' + (error?.message || error));
                 }
             };
@@ -2450,6 +2451,7 @@ const uploadLibraryImage = async (event) => {
         newLibraryImage.value = { name: '', url: '', category: '' };
         imageLibraryMessage.value = '';
         alert('照片已上傳到圖片庫！');
+    reportPageError(error?.message || error, error?.stack);
     } catch (error) { imageLibraryMessage.value = '上傳失敗，請換一張照片再試（' + (error?.message || error) + '）'; alert(imageLibraryMessage.value); }
 };
 const copyImageUrl = async (url) => {
@@ -2465,6 +2467,7 @@ const deleteLibraryImage = async (image) => {
         const inUse = menuItems.some(item => item && item.imageUrl === image.url);
         if (inUse) { alert('這張照片目前有商品正在使用，請先替商品更換照片，再刪除。'); return; }
         await set(dbRef(db, 'sharedImageLibrary'), sharedImageLibrary.value.filter(entry => entry.id !== image.id));
+    reportPageError(error?.message || error, error?.stack);
     } catch (error) { alert('刪除圖片失敗：' + (error?.message || error)); }
 };
 
@@ -2596,6 +2599,7 @@ const saveFrontEndSettings = async () => {
         alert('設定已儲存！');
     } catch (error) {
         console.error('同步前台設定失敗', error);
+        reportPageError(error?.message || error, error?.stack);
         alert((menuSaveCommitted ? '菜單和庫存已儲存，但其他設定沒存成功：' : '儲存失敗：') + (error?.message || '請檢查網路連線與 Firebase 權限'));
     }
 };
@@ -2933,6 +2937,7 @@ const salesReport = computed(() => {
                         refunds: collectRefundEntries(orders),
                     });
                     await downloadWorkbook(wb, `市集銷售總表_${monthKey}.xlsx`);
+                reportPageError(error?.message || error, error?.stack);
                 } catch (error) { alert('下載存檔報表失敗：' + (error?.message || error)); }
             };
             // 報表月份選擇：當月用現有訂單、舊月讀存檔區，營收口徑同 monthTotals（與存檔 Excel 一致）。
@@ -3244,6 +3249,7 @@ const salesReport = computed(() => {
                     alert(`加點單已建立（#${parent.number}，$${addonTotal}），請到「待結帳」收款併單。`);
                 } catch (error) {
                     console.error('後台加點單建立失敗：', error);
+                    reportPageError(error?.message || error, error?.stack);
                     alert('加點單建立失敗，購物車已保留。請確認網路及訂單狀態後再試一次。\n' + (error?.message || ''));
                 } finally {
                     isPosSubmitting.value = false;
@@ -3468,6 +3474,7 @@ const salesReport = computed(() => {
                     isPosCheckoutView.value = false;
                 } catch (error) {
                     console.error('現場收銀送單失敗：', error);
+                    reportPageError(error?.message || error, error?.stack);
                     alert('送單失敗，購物車已保留。請確認網路及訂單狀態後再試一次。\n' + (error?.message || ''));
                 } finally {
                     isPosSubmitting.value = false;
@@ -3484,6 +3491,7 @@ const salesReport = computed(() => {
                     posTrackingQrDataUrl.value = await QRCode.toDataURL(trackingUrl.toString(), { width: 280, margin: 1, errorCorrectionLevel: 'M' });
                     showPosTrackingQr.value = true;
                 } catch (error) {
+                    reportPageError(error?.message || error, error?.stack);
                     alert('QR Code 產生失敗：' + (error?.message || error));
                 }
             };
@@ -3850,6 +3858,7 @@ const removeMenuItem = (item) => {
                             if (!rollbackOk) console.error('取消失敗，庫存反向補償未提交，請人工核對庫存。', order.key);
                         } catch (rollbackError) { console.error('庫存回復失敗', rollbackError); }
                     }
+                    reportPageError(error?.message || error, error?.stack);
                     alert('取消餐點失敗：' + (error?.message || error));
                 } finally {
                     const nextLocks = { ...cancellationLocks.value };
@@ -3979,6 +3988,7 @@ ${itemSummary || '取消品項'}
                     }
                     delete refundMethodSelections.value[`${order.key}:${sourceMethod}`];
 
+                reportPageError(error?.message || error, error?.stack);
                 } catch (error) { alert('更新退款狀態失敗：' + (error?.message || error)); }
             };
 
@@ -4202,6 +4212,7 @@ ${itemSummary || '取消品項'}
                     if (amount === 0) await update(dbRef(db, `orders/${order.key}`), { status:'cancelled', cancelledAt:Date.now() });
                     if (!await releaseScheduledSlotReservation(order)) alert('取消已處理，但預定名額沒有空出來，請稍後再試。');
                     if (String(order.number) === String((await get(dbRef(db, 'currentCallingNumber'))).val())) await set(dbRef(db, 'currentCallingNumber'), null);
+                reportPageError(error?.message || error, error?.stack);
                 } catch (error) { alert('取消處理失敗：' + (error?.message || error)); }
             };
 
@@ -4233,6 +4244,7 @@ ${itemSummary || '取消品項'}
                         [`orders/${order.key}/refundStatus`]: 'none',
                         [`orders/${order.key}/stockRestored`]: false
                     });
+                reportPageError(error?.message || error, error?.stack);
                 } catch (error) { alert('復原失敗：' + (error?.message || error)); }
             };
 
@@ -4316,6 +4328,7 @@ const deleteOrder = async (order) => {
                 [`orders/${order.key}/refundDue`]: amount
             });
             if (!await releaseScheduledSlotReservation(order)) alert('取消已處理，但預定名額沒有空出來，請稍後再試。');
+        reportPageError(error?.message || error, error?.stack);
         } catch (error) { alert('取消訂單失敗：' + (error?.message || error)); }
     } else if (order.status === 'pending') {
         if (confirm(`確定取消尚未付款的訂單 #${order.number}？\n未付款訂單取消後將直接移除，不列入營收。`)) {
@@ -4460,6 +4473,7 @@ const saveOrderPickupTime = async (order, value) => {
             cursor = candidate;
         }
         if (lockedConflict) alert('已更新這筆訂單，但後續有固定時間或更新中的訂單造成順序會亂掉，請人工確認排隊時間。');
+    reportPageError(error?.message || error, error?.stack);
     } catch (error) { alert('更新預計取餐時間失敗：' + (error?.message || error)); }
 };
 const promoteScheduledOrder = async (order, manual = false) => {
@@ -4483,6 +4497,7 @@ const promoteScheduledOrder = async (order, manual = false) => {
             return current;
         });
         if (!result.committed && manual) alert('訂單狀態已更新，請重新整理預定單清單。');
+    reportPageError(error?.message || error, error?.stack);
     } catch (error) { alert('加入製作排隊失敗：' + (error?.message || error)); }
 };
 
@@ -4571,6 +4586,7 @@ const lockOrderPickupTime = async (order) => {
         if (!result.committed) { await releaseScheduledSlotReservation({ key: order.key, scheduledSlotKey: slotKey }); alert('訂單時間或狀態已被其他裝置更新，預定設定未完成。'); }
     } catch (error) {
         await releaseScheduledSlotReservation({ key: order.key, scheduledSlotKey: slotKey });
+        reportPageError(error?.message || error, error?.stack);
         alert('設定預定時間失敗：' + (error?.message || error));
     }
 };
@@ -4621,6 +4637,7 @@ const applyBatchPickupAdjustment = async () => {
         else {
             showBatchPickupModal.value = false;
         }
+    reportPageError(error?.message || error, error?.stack);
     } catch (error) { alert('批次調整失敗：' + (error?.message || error)); }
 };
 
@@ -4708,6 +4725,7 @@ const updateServedQty = async (order, itemIndex, delta, addonKey = null, addonIt
         });
         if (!result.committed) return;
     } catch (error) {
+        reportPageError(error?.message || error, error?.stack);
         alert('更新品項出餐狀態失敗：' + (error?.message || error));
     }
 };
@@ -4832,6 +4850,7 @@ const confirmPendingItemRemoval = async (order) => {
         if (stockRestored && stockItem) {
             try { await adjustOrderStock({ items: [stockItem] }, -1); } catch (rollbackError) { console.error('庫存回復失敗', rollbackError); }
         }
+        reportPageError(error?.message || error, error?.stack);
         alert('移除待結帳品項失敗：' + (error?.message || error));
     } finally {
         const locks = { ...cancellationLocks.value };
