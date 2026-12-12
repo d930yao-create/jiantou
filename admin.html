@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- v1.6.1 2026-12-11 熱修：低庫存自動彈窗的監看移到 menuSettings 定義之後（v1.6 放在前面會提早讀取尚未建立的 menuSettings，造成整個後台空白打不開） -->
+<!-- v2.15 2026-12-12 修改：登入失敗白話訊息（帳密錯誤/網路/次數太多/帳號停用分開講）、登入中鎖按鈕、密碼顯示切換 -->
 <!-- v2.14 2026-12-12 修改：取餐時間改自製 24 小時制欄位（不用瀏覽器 time 欄位，電腦不再顯示上午/下午擠爆框寬）；可打 1830 或 18:30 -->
 <!-- v2.13 2026-12-12 修改：低庫存提醒只提醒剩 1-5 份且上架中的商品，已售完自動下架的不再提醒 -->
 <!-- v2.12 2026-12-12 修改：製作中出餐區移到加點單下方、結帳附加服務上方，預設收合 -->
@@ -118,8 +119,8 @@
             <h1 class="text-xl font-bold text-stone-800 mb-2">{{ shopName || '未命名商店' }}</h1>
             <p class="text-xs text-stone-500 mb-4">後台登入</p>
             <input type="text" v-model="loginUser" placeholder="登入帳號" class="w-full bg-stone-50 border border-stone-200 rounded-lg p-3 mb-3 text-center outline-none focus:border-primary">
-            <input type="password" v-model="loginPass" placeholder="登入密碼" @keyup.enter="checkLogin" class="w-full bg-stone-50 border border-stone-200 rounded-lg p-3 mb-6 text-center outline-none focus:border-primary">
-            <button @click="checkLogin" class="w-full bg-stone-800 text-white font-bold py-3 rounded-full transition-colors">登入</button>
+            <div class="relative mb-6"><input :type="showLoginPassword ? 'text' : 'password'" v-model="loginPass" placeholder="登入密碼" @keyup.enter="checkLogin" class="w-full bg-stone-50 border border-stone-200 rounded-lg p-3 text-center outline-none focus:border-primary"><button type="button" @click="showLoginPassword = !showLoginPassword" class="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full text-stone-400 flex items-center justify-center" :title="showLoginPassword ? '隱藏密碼' : '顯示密碼'"><span class="material-icons-round text-lg">{{ showLoginPassword ? 'visibility_off' : 'visibility' }}</span></button></div>
+            <button @click="checkLogin" :disabled="isLoggingIn" class="w-full bg-stone-800 text-white font-bold py-3 rounded-full transition-colors" :class="isLoggingIn ? 'opacity-50' : ''">{{ isLoggingIn ? '登入中…' : '登入' }}</button>
             <p v-if="loginError" class="text-red-500 text-xs mt-4 break-words">{{ loginError }}</p>
         </main>
     </div>
@@ -1707,6 +1708,8 @@ const moveCategoryDown = (idx) => {
             const loginUser = ref('');
             const loginPass = ref('');
             const loginError = ref('');
+            const isLoggingIn = ref(false);
+            const showLoginPassword = ref(false);
             
             const allOrders = ref([]);
             const filteredOrders = ref([]);
@@ -2102,18 +2105,25 @@ const moveCategoryDown = (idx) => {
             });
 
             const checkLogin = async () => {
+                if (isLoggingIn.value) return;
                 loginError.value = '';
                 const email = loginUser.value.trim();
                 if (!email || !loginPass.value) {
-                    loginError.value = '請輸入完整電子郵件及密碼。';
+                    loginError.value = '請輸入帳號和密碼。';
                     return;
                 }
+                isLoggingIn.value = true;
                 try {
                     await signInWithEmailAndPassword(auth, email, loginPass.value);
                 } catch (error) {
                     console.error('Firebase 後台登入失敗：', error);
-                    loginError.value = `登入失敗（${error.code || 'unknown'}）：${error.message || '請檢查 Firebase Authentication 設定'}`;
-                }
+                    const code = String(error?.code || '');
+                    if (code.includes('network-request-failed')) loginError.value = '網路連不上，請檢查網路後再試一次。';
+                    else if (code.includes('too-many-requests')) loginError.value = '嘗試次數太多，請等幾分鐘再試。';
+                    else if (code.includes('user-disabled')) loginError.value = '這個帳號已停用，請聯絡老闆。';
+                    else if (code.includes('invalid-email')) loginError.value = '帳號格式不對，請確認登入帳號。';
+                    else loginError.value = '帳號或密碼不對，請確認店名和帳號是否正確，再試一次。';
+                } finally { isLoggingIn.value = false; }
             };
             const logout = () => signOut(auth);
             watch(selectedDate, () => filterOrdersByDate());
@@ -4620,7 +4630,7 @@ const toggleItemReady = (order, itemIndex) => changeItemServed(order, itemIndex,
             const removeCheckoutGroupOption = (group, index) => { group.options.splice(index, 1); };
 
             return { 
-                shopName, isLoggedIn, loginUser, loginPass, loginError, checkLogin, logout,
+                shopName, isLoggedIn, loginUser, loginPass, loginError, checkLogin, isLoggingIn, showLoginPassword, logout,
                 selectedDate, isToday, formattedDateString, pendingOrders, processingOrders, scheduledOrders, promoteScheduledOrder, historyOrders, cancelledOrders, refundOrders, markRefundGroupCompleted, getRefundRecords, getPendingRefundAmount, getOrderRefundTotal, getCompletedRefundTotal, openOrderAmountModal, showOrderAmountModal, selectedAmountOrder, getPendingRefundGroups, getRefundSourceMethod, refundMethodSelections, formatRecordTime, canCompleteOrder, areAllItemsReady, cancelSelection, openCancelSelector, adjustCancelQty, confirmItemCancellation, getAddonPayments, getBaseOrderAmount, getAddonOrderAmount, getMainOrderItems, changeItemServed, changeAddonItemServed, getServedItemQty, getRemainingItemQty, deleteAddonPaymentItem,
                 dailyRevenue, cashRevenue, linePayRevenue, completedOrdersCount, lowStockItems, showLowStockModal, restoreAutoDisabledStockItem, toggleMenuItemActive, getOrderItemStock, readyToPickupOrders, reportRefundRecords, salesReport, showReport, updateStatus, exportCombinedReport, monthlyArchives, downloadArchivedMonthReport, archiveDownloadMonths, showArchiveDownloadModal, historyRefundSelection, openHistoryRefundSelector, adjustHistoryRefundQty, confirmHistoryItemRefund, getRefundedQty, cancelRequestedOrders, approveCancellation, rejectCancellation, archiveOrder, restoreCancelledOrder, undoCallOrder, discountTargetOrder, discountMode, discountInput, discountBaseTotal, discountPreviewAmount, openDiscountModal, applyDiscount, confirmDiscount,
                 shopIsOpen, toggleShopStatus, deleteOrder, voidHistoryOrder, deleteOrderItem, openPendingItemSelector, confirmPendingItemRemoval, toggleItemReady,
