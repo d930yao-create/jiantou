@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v2.26 2026-12-13 修改：舊單折扣比例只用主單原額、復原只看本次整單取消退款、CDN 換回原來源、月存檔改 archiveIndex＋舊月按需抓取＋跨月退款副本 -->
+<!-- v2.25 2026-12-13 修改：退款/整單取消/復原/營收/月存檔算法修正；加點併單防呆；菜單編輯不被庫存更新洗掉 -->
 <!-- v2.24 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；後台多開分頁提醒＋回到頁面自動跳回今天 -->
 <!-- v2.19 2026-12-12 修改：報表每月存檔紀錄列表改月份選擇一行（選月份看該月營收總額／訂單數／下載 Excel，當月與舊月同口徑）；自動存檔搬移不動 -->
 <!-- v2.18 2026-12-12 修改：錯誤紀錄（五頁出錯自動記到 errorLogs，後台 footer「錯誤紀錄」可看最近 20 筆／清除）；已出餐快搜同號碼多筆可上一筆／下一筆 -->
@@ -144,7 +146,7 @@
                 <span class="material-icons-round text-sm">inventory_2</span>低庫存 {{ lowStockItems.length }}
             </button>
             <button @click="showReport=true" class="flex items-center gap-2 ml-auto min-w-0 rounded-full px-2 py-1 active:bg-stone-100" title="營收報表">
-                <span class="text-right leading-tight"><span class="block text-[10px] text-stone-400">{{ isToday ? '今日營收' : '歷史營收' }}</span><span class="block text-lg sm:text-xl font-bold text-primary tabular-nums">${{ dailyRevenue }}</span></span>
+                <span class="text-right leading-tight"><span class="block text-[10px] text-stone-400">{{ isToday ? '今日營收' : '歷史營收' }}</span><span class="block text-lg sm:text-xl font-bold text-primary tabular-nums">${{ dailyRevenue }}</span><span v-if="pendingRefundTotal" class="block text-[10px] text-amber-600">待退 ${{ pendingRefundTotal }}</span></span>
                 <span class="material-icons-round text-stone-400 text-lg">bar_chart</span>
             </button>
         </header>
@@ -283,7 +285,7 @@
                             </div>
                             <div v-if="order.cancelAllRequested" class="mb-2 p-2 rounded-lg bg-stone-100 border border-stone-200 text-[11px] text-stone-600 font-bold">
                                 已整張單取消，退款完成前暫停出餐。
-                                <button v-if="getCompletedRefundTotal(order) === 0" @click.stop="restoreCancelledOrder(order)" class="ml-2 px-2.5 py-1 rounded-full bg-white border border-emerald-300 text-emerald-700 text-[11px] font-bold">按錯了，復原取消</button>
+                                <button v-if="!hasCompletedFullCancellation(order)" @click.stop="restoreCancelledOrder(order)" class="ml-2 px-2.5 py-1 rounded-full bg-white border border-emerald-300 text-emerald-700 text-[11px] font-bold">按錯了，復原取消</button>
                             </div>
                             <div v-if="order.status === 'cancel_requested'" class="mb-2 p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-bold">
                                 顧客已提出取消申請，請先確認取消或不取消，再繼續製作。
@@ -1981,6 +1983,25 @@ const moveCategoryDown = (idx) => {
             });
             const isMenuLoaded = ref(false);
             const menuStockBaseline = ref({});
+            let loadedMenu = [];
+            const keepEdits = (incoming) => {
+                const J = JSON.stringify, base = new Map(loadedMenu.map(i => [String(i.id), i])), remote = new Map(incoming.map(i => [String(i.id), i])), local = menuSettings.value;
+                const merge = l => {
+                    const b = base.get(String(l.id)), r = remote.get(String(l.id));
+                    if (!b) return r || l;
+                    if (!r) return J(l) === J(b) ? null : l;
+                    const out = { ...r };
+                    new Set([...Object.keys(l), ...Object.keys(b)]).forEach(k => { if (J(l[k]) !== J(b[k])) out[k] = l[k]; });
+                    return out;
+                };
+                const mine = local.map(merge).filter(Boolean), have = new Set(local.map(i => String(i.id)));
+                const reordered = J(local.map(i => i.id)) !== J(loadedMenu.map(i => i.id));
+                loadedMenu = JSON.parse(J(incoming));
+                const all = [...mine, ...incoming.filter(i => !have.has(String(i.id)) && !base.has(String(i.id)))];
+                if (reordered) return all;
+                const byId = new Map(all.map(i => [String(i.id), i]));
+                return [...incoming.map(i => byId.get(String(i.id))).filter(Boolean), ...all.filter(i => !remote.has(String(i.id)))];
+            };
             const menuCategories = ref([]); 
             const newCategory = ref('');
             
@@ -2205,9 +2226,23 @@ const moveCategoryDown = (idx) => {
                         });
 
                         onValue(dbRef(db, 'shopStatus'), s => shopIsOpen.value = s.val() === true);
-                        onValue(dbRef(db, 'monthlyArchives'), s => {
+                        let archiveIndexBackfillDone = false;
+                        onValue(dbRef(db, 'archiveIndex'), async s => {
                             const data = s.val() || {};
-                            monthlyArchives.value = Object.keys(data).sort().reverse().map(month => ({ month, orderCount: Number(data[month]?.meta?.orderCount) || Object.keys(data[month]?.orders || {}).length, archivedAt: Number(data[month]?.meta?.archivedAt) || 0 }));
+                            const months = Object.keys(data).sort().reverse();
+                            monthlyArchives.value = months.map(month => ({ month, orderCount: Number(data[month]?.orderCount) || 0, archivedAt: Number(data[month]?.archivedAt) || 0 }));
+                            if (!months.length && !archiveIndexBackfillDone) {
+                                archiveIndexBackfillDone = true;
+                                try {
+                                    const snap = await get(dbRef(db, 'monthlyArchives'));
+                                    const archives = snap.val() || {};
+                                    const updates = {};
+                                    Object.keys(archives).forEach(month => {
+                                        updates[`archiveIndex/${month}`] = { orderCount: Number(archives[month]?.meta?.orderCount) || Object.keys(archives[month]?.orders || {}).length, archivedAt: Number(archives[month]?.meta?.archivedAt) || 0 };
+                                    });
+                                    if (Object.keys(updates).length) await update(dbRef(db), updates);
+                                } catch (e) { console.error('補建存檔索引失敗：', e); }
+                            }
                         });
                         
                         onValue(dbRef(db, 'brandInfo'), s => {
@@ -2277,13 +2312,14 @@ const moveCategoryDown = (idx) => {
                                     stockAutoDisabled: item.stockAutoDisabled,
                                     isStockLimited: item.stock !== null && item.stock !== undefined && item.stock !== ''
                                 }]));
-                                menuSettings.value = data.map(item => ({
+                                const incoming = data.map(item => ({
                                     ...item, 
                                     category: item.category || '',
                                     optionGroups: item.optionGroups || [], 
                                     appliedSharedGroups: item.appliedSharedGroups || [],
                                     isStockLimited: item.stock !== null && item.stock !== undefined && item.stock !== ''
                                 }));
+                                    menuSettings.value = keepEdits(incoming);
                             } else {
                                 menuSettings.value = [];
                                 menuStockBaseline.value = {};
@@ -2318,7 +2354,7 @@ const moveCategoryDown = (idx) => {
                     else loginError.value = '帳號或密碼不對，請確認店名和帳號是否正確，再試一次。';
                 } finally { isLoggingIn.value = false; }
             };
-            const logout = () => signOut(auth);
+            const logout = async () => { await signOut(auth); window.location.reload(); };
             watch(selectedDate, () => filterOrdersByDate());
 
             const isToday = computed(() => selectedDate.value === `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`);
@@ -2353,21 +2389,57 @@ const moveCategoryDown = (idx) => {
 
             const activeMenuSettings = computed(() => menuSettings.value.filter(item => item.active));
             const validOrders = computed(() => filteredOrders.value.filter(o => o.status === 'paid' || o.status === 'cancel_requested' || o.status === 'done' || o.status === 'archived'));
-            const dailyRevenue = computed(() => validOrders.value.reduce((sum, o) => sum + (Number(o.total) || 0), 0));
-            const cashRevenue = computed(() => validOrders.value.reduce((sum, o) => {
-                const addons = Object.values(o.addonPayments || {});
-                const addonTotal = addons.reduce((n, a) => n + (Number(a.amount) || 0), 0);
-                const baseAmount = o.baseTotal !== undefined ? Number(o.baseTotal) || 0 : Math.max(0, (Number(o.total) || 0) - addonTotal);
-                const baseCash = (o.paymentMethod || '現金') !== 'LINE Pay' ? baseAmount : 0;
-                return sum + baseCash + addons.filter(a => (a.paymentMethod || '現金') !== 'LINE Pay').reduce((n, a) => n + (Number(a.amount) || 0), 0);
-            }, 0));
-            const linePayRevenue = computed(() => validOrders.value.reduce((sum, o) => {
-                const addons = Object.values(o.addonPayments || {});
-                const addonTotal = addons.reduce((n, a) => n + (Number(a.amount) || 0), 0);
-                const baseAmount = o.baseTotal !== undefined ? Number(o.baseTotal) || 0 : Math.max(0, (Number(o.total) || 0) - addonTotal);
-                const baseLinePay = o.paymentMethod === 'LINE Pay' ? baseAmount : 0;
-                return sum + baseLinePay + addons.filter(a => a.paymentMethod === 'LINE Pay').reduce((n, a) => n + (Number(a.amount) || 0), 0);
-            }, 0));
+            // ==MONEY==
+            const VALID_STATUS = ['paid','cancel_requested','done','archived'];
+            const payItems = (o, key) => key === 'main' ? (o.items || []).filter(i => !String(i.name || '').includes(' [加點]')) : (o.addonPayments?.[key]?.items || []);
+            const recordPayKey = (o, r) => {
+                if (r.paymentKey) return r.paymentKey;
+                if (r.addonPaymentKey) return r.addonPaymentKey;
+                const hit = ['main', ...Object.keys(o.addonPayments || {})].filter(k => (r.items || []).some(x => payItems(o, k).some(i => i.name === x.name && Number(i.price || 0) === Number(x.unitPrice || 0))));
+                return hit.length === 1 ? hit[0] : null;
+            };
+            const historyRecords = (o, key) => getRefundRecords(o).filter(r => r.historyRefund && recordPayKey(o, r) === key);
+            const assertKnownRefunds = (o) => { if (getRefundRecords(o).some(r => r.historyRefund && !recordPayKey(o, r))) throw new Error('有舊的退費紀錄分不出是哪一筆付款，請人工核對後處理。'); };
+            const paymentRemaining = (o, key) => Math.max(0, (key === 'main' ? getBaseOrderAmount(o) : Number(o.addonPayments?.[key]?.amount) || 0) - historyRecords(o, key).reduce((n, r) => n + (Number(r.amount) || 0), 0));
+            const payRatio = (o, key) => {
+                const p = key === 'main' ? o : (o.addonPayments?.[key] || {});
+                if (Number(p.originalAmount) > 0) return Number(p.receivedAmount) / Number(p.originalAmount);
+                const off = key === 'main' ? Number(o.discountAmount) || 0 : 0;
+                const orig = Number(o.originalBaseTotal) || (getBaseOrderAmount(o) + off);
+                return off > 0 && orig > 0 ? Math.max(0, orig - off) / orig : 1;
+            };
+            const getRefundedQty = (o, item, key = null) => getRefundRecords(o).filter(r => r.historyRefund && (!key || recordPayKey(o, r) === key)).reduce((n, r) => n + (r.items || []).filter(i => i.name === item.name && Number(i.unitPrice || 0) === Number(item.price || 0)).reduce((m, i) => m + (Number(i.qty) || 0), 0), 0);
+            const itemRefundAmount = (o, key, item, qty) => {
+                const list = payItems(o, key);
+                const units = list.reduce((n, i) => n + (Number(i.qty) || 0), 0) - historyRecords(o, key).reduce((n, r) => n + (r.items || []).reduce((m, i) => m + (list.some(x => x.name === i.name) ? Number(i.qty) || 0 : 0), 0), 0);
+                const left = paymentRemaining(o, key);
+                return qty >= units ? left : Math.min(left, Math.round((Number(item.price) || 0) * qty * payRatio(o, key)));
+            };
+            const summarize = (valid, refundSource, inPeriod, refundCopies = []) => {
+                let cash = 0, linePay = 0;
+                const add = (method, n) => { if (method === 'LINE Pay') linePay += n; else cash += n; };
+                valid.forEach(o => {
+                    const addons = Object.values(o.addonPayments || {});
+                    add(o.paymentMethod, getBaseOrderAmount(o));
+                    addons.forEach(a => add(a.paymentMethod, Number(a.amount) || 0));
+                });
+                const seenRefundIds = new Set();
+                refundSource.filter(o => VALID_STATUS.includes(o.status)).forEach(o => getRefundRecords(o).forEach(r => {
+                    if (r.historyRefund && r.status === 'completed' && inPeriod(Number(r.completedAt))) { if (r.id) seenRefundIds.add(r.id); add(r.method, -(Number(r.amount) || 0)); }
+                }));
+                (refundCopies || []).forEach(r => {
+                    if (r && r.historyRefund && r.status === 'completed' && inPeriod(Number(r.completedAt)) && !(r.id && seenRefundIds.has(r.id))) add(r.method, -(Number(r.amount) || 0));
+                });
+                return { cash, linePay, revenue: cash + linePay };
+            };
+            const pendingRefundSum = (orders) => orders.reduce((n, o) => n + getRefundRecords(o).filter(r => r.status !== 'completed').reduce((m, r) => m + (Number(r.amount) || 0), 0), 0);
+            const stampKey = (t, len) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`.slice(0, len); };
+            // ==END==
+            const daySummary = computed(() => summarize(validOrders.value, allOrders.value, t => stampKey(t, 10) === selectedDate.value));
+            const dailyRevenue = computed(() => daySummary.value.revenue);
+            const cashRevenue = computed(() => daySummary.value.cash);
+            const linePayRevenue = computed(() => daySummary.value.linePay);
+            const pendingRefundTotal = computed(() => pendingRefundSum(allOrders.value));
             const completedOrdersCount = computed(() => validOrders.value.filter(o => o.total > 0).length);
             const reportRefundRecords = computed(() => allOrders.value.flatMap(order =>
                 getRefundRecords(order).filter(record => {
@@ -2412,7 +2484,7 @@ const addLibraryImage = async () => {
             url,
             createdAt: Date.now()
         }];
-        await set(dbRef(db, 'sharedImageLibrary'), next);
+        await runTransaction(dbRef(db, 'sharedImageLibrary'), cur => [...Object.values(cur || {}).filter(Boolean), next[next.length - 1]]);
         newLibraryImage.value = { name: '', url: '', category: '' };
         imageLibraryMessage.value = '';
         alert('已加入共用圖片庫！');
@@ -2447,7 +2519,7 @@ const uploadLibraryImage = async (event) => {
             url: dataUrl,
             createdAt: Date.now()
         }];
-        await set(dbRef(db, 'sharedImageLibrary'), next);
+        await runTransaction(dbRef(db, 'sharedImageLibrary'), cur => [...Object.values(cur || {}).filter(Boolean), next[next.length - 1]]);
         newLibraryImage.value = { name: '', url: '', category: '' };
         imageLibraryMessage.value = '';
         alert('照片已上傳到圖片庫！');
@@ -2465,7 +2537,7 @@ const deleteLibraryImage = async (image) => {
         const menuItems = Array.isArray(menuData) ? menuData : Object.values(menuData || {});
         const inUse = menuItems.some(item => item && item.imageUrl === image.url);
         if (inUse) { alert('這張照片目前有商品正在使用，請先替商品更換照片，再刪除。'); return; }
-        await set(dbRef(db, 'sharedImageLibrary'), sharedImageLibrary.value.filter(entry => entry.id !== image.id));
+        await runTransaction(dbRef(db, 'sharedImageLibrary'), cur => Object.values(cur || {}).filter(e => e && e.id !== image.id));
     } catch (error) { reportPageError(error?.message || error, error?.stack); alert('刪除圖片失敗：' + (error?.message || error)); }
 };
 
@@ -2777,6 +2849,7 @@ const salesReport = computed(() => {
                     ['總營業額', revenue],
                     ['現金總額', cash],
                     ['LINE Pay總額', linePay],
+                    ['待退款', pendingRefundSum((refunds || []).map(x => x.order).filter((o, i, a) => a.indexOf(o) === i))],
                     [],
                     ['品項總分類', '細分口味/選項', '數量', '總金額'],
                 ];
@@ -2878,16 +2951,20 @@ const salesReport = computed(() => {
                 (orders || []).forEach(order => getRefundRecords(order).forEach(record => entries.push({ order, record })));
                 return entries.sort((a, b) => (Number(b.record.createdAt) || 0) - (Number(a.record.createdAt) || 0));
             };
-            const monthTotals = (orders) => {
-                const valid = (orders || []).filter(o => ['paid', 'cancel_requested', 'done', 'archived'].includes(o.status));
-                return {
-                    valid,
-                    cancelled: (orders || []).filter(o => o.status === 'cancelled'),
-                    totalOrders: valid.filter(o => (Number(o.total) || 0) > 0).length,
-                    revenue: valid.reduce((s, o) => s + (Number(o.total) || 0), 0),
-                    cash: valid.filter(o => (o.paymentMethod || '現金') !== 'LINE Pay').reduce((s, o) => s + (Number(o.total) || 0), 0),
-                    linePay: valid.filter(o => o.paymentMethod === 'LINE Pay').reduce((s, o) => s + (Number(o.total) || 0), 0)
-                };
+            const archivedMonthCache = {};
+            const monthTotals = (month, sourceOrders, refundCopies = []) => {
+                const orders = (sourceOrders || []).filter(o => !o.isAddon && getOrderMonthKey(o) === month);
+                const valid = orders.filter(o => VALID_STATUS.includes(o.status));
+                return { orders, valid, cancelled: orders.filter(o => o.status === 'cancelled'), totalOrders: valid.filter(o => (Number(o.total) || 0) > 0).length, ...summarize(valid, sourceOrders || [], t => !!t && stampKey(t, 7) === month, refundCopies) };
+            };
+            const loadArchivedMonth = async (month) => {
+                if (archivedMonthCache[month]) return archivedMonthCache[month];
+                const snap = await get(dbRef(db, `monthlyArchives/${month}`));
+                const data = snap.val() || {};
+                const orders = Object.entries(data.orders || {}).map(([key, o]) => ({ ...o, key }));
+                const refundCopies = Object.values(data.refunds || {});
+                archivedMonthCache[month] = { orders, refundCopies };
+                return archivedMonthCache[month];
             };
             const exportCombinedReport = async () => {
                 const wb = buildReportWorkbook({
@@ -2916,26 +2993,18 @@ const salesReport = computed(() => {
                 const d = new Date(ts);
                 return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
             };
-            const downloadArchivedMonthReport = async (monthKey) => {
+            const downloadArchivedMonthReport = async (month) => {
                 try {
-                    const snap = await get(dbRef(db, `monthlyArchives/${monthKey}/orders`));
-                    const data = snap.val() || {};
-                    const orders = Object.keys(data).map(key => ({ ...data[key], key }));
-                    if (!orders.length) { alert(`${monthKey} 沒有存檔的訂單。`); return; }
-                    const totals = monthTotals(orders);
-                    const wb = buildReportWorkbook({
-                        title: monthKey,
-                        totalOrders: totals.totalOrders,
-                        revenue: totals.revenue,
-                        cash: totals.cash,
-                        linePay: totals.linePay,
-                        sales: aggregateSales(totals.valid),
-                        orders: totals.valid,
-                        cancelled: totals.cancelled,
-                        refunds: collectRefundEntries(orders),
-                    });
-                    await downloadWorkbook(wb, `市集銷售總表_${monthKey}.xlsx`);
-                } catch (error) { reportPageError(error?.message || error, error?.stack); alert('下載存檔報表失敗：' + (error?.message || error)); }
+                    let t;
+                    if (month === currentMonthKey()) {
+                        t = monthTotals(month, allOrders.value);
+                    } else {
+                        const cached = await loadArchivedMonth(month);
+                        t = monthTotals(month, cached.orders, cached.refundCopies);
+                    }
+                    if (!t.orders.length) { alert(`${month} 沒有訂單。`); return; }
+                    await downloadWorkbook(buildReportWorkbook({ title: month, ...t, sales: aggregateSales(t.valid), orders: t.valid, refunds: collectRefundEntries(t.orders) }), `市集銷售總表_${month}.xlsx`);
+                } catch (error) { reportPageError(error?.message || error, error?.stack); alert('下載報表失敗：' + (error?.message || error)); }
             };
             // 報表月份選擇：當月用現有訂單、舊月讀存檔區，營收口徑同 monthTotals（與存檔 Excel 一致）。
             const currentMonthKey = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`; };
@@ -2945,24 +3014,18 @@ const salesReport = computed(() => {
                 return [...months].sort().reverse();
             });
             const formatReportMonth = (m) => { const [y, mo] = String(m).split('-'); return `${y}年${Number(mo)}月`; };
-            const archivedMonthSummary = ref(null);
             const reportMonthLoading = ref(false);
+            const archivedMonthSummary = ref(null);
             const reportMonthSummary = computed(() => {
-                if (selectedReportMonth.value === currentMonthKey()) {
-                    const orders = (allOrders.value || []).filter(o => !o.isAddon && getOrderMonthKey(o) === selectedReportMonth.value);
-                    const totals = monthTotals(orders);
-                    return { revenue: totals.revenue, totalOrders: totals.totalOrders };
-                }
+                if (selectedReportMonth.value === currentMonthKey()) return monthTotals(selectedReportMonth.value, allOrders.value);
                 return archivedMonthSummary.value || { revenue: 0, totalOrders: 0 };
             });
             watch(selectedReportMonth, async (month) => {
                 if (month === currentMonthKey()) { archivedMonthSummary.value = null; reportMonthLoading.value = false; return; }
                 reportMonthLoading.value = true;
                 try {
-                    const snap = await get(dbRef(db, `monthlyArchives/${month}/orders`));
-                    const data = snap.val() || {};
-                    const orders = Object.keys(data).map(key => ({ ...data[key], key }));
-                    const totals = monthTotals(orders);
+                    const cached = await loadArchivedMonth(month);
+                    const totals = monthTotals(month, cached.orders, cached.refundCopies);
                     if (selectedReportMonth.value === month) archivedMonthSummary.value = { revenue: totals.revenue, totalOrders: totals.totalOrders };
                 } catch (error) {
                     console.error('讀取存檔月份失敗：', error);
@@ -2971,24 +3034,7 @@ const salesReport = computed(() => {
                     if (selectedReportMonth.value === month) reportMonthLoading.value = false;
                 }
             });
-            const downloadSelectedMonthReport = async () => {
-                const month = selectedReportMonth.value;
-                if (month !== currentMonthKey()) { await downloadArchivedMonthReport(month); return; }
-                const orders = (allOrders.value || []).filter(o => !o.isAddon && getOrderMonthKey(o) === month);
-                const totals = monthTotals(orders);
-                const wb = buildReportWorkbook({
-                    title: month,
-                    totalOrders: totals.totalOrders,
-                    revenue: totals.revenue,
-                    cash: totals.cash,
-                    linePay: totals.linePay,
-                    sales: aggregateSales(totals.valid),
-                    orders: totals.valid,
-                    cancelled: totals.cancelled,
-                    refunds: collectRefundEntries(orders),
-                });
-                await downloadWorkbook(wb, `市集銷售總表_${month}.xlsx`);
-            };
+            const downloadSelectedMonthReport = () => downloadArchivedMonthReport(selectedReportMonth.value);
             const checkMonthlyArchive = async () => {
                 // 每月第一次開後台時自動存檔：上個月的訂單先出 Excel、再搬到存檔區保留，不問、不刪資料。
                 if (monthlyArchiveChecked || !isOrdersLoaded.value) return;
@@ -2996,13 +3042,14 @@ const salesReport = computed(() => {
                 try {
                     const now = new Date();
                     const curMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-                    const past = (allOrders.value || []).filter(o => !o.isAddon && getOrderMonthKey(o) && getOrderMonthKey(o) < curMonth);
+                    const past = (allOrders.value || []).filter(o => !o.isAddon && getOrderMonthKey(o) && getOrderMonthKey(o) < curMonth
+                        && !getRefundRecords(o).some(r => r.status !== 'completed' || (r.historyRefund && stampKey(Number(r.completedAt), 7) >= curMonth)));
                     if (!past.length) return;
                     const byMonth = {};
                     past.forEach(o => { const k = getOrderMonthKey(o); (byMonth[k] = byMonth[k] || []).push(o); });
                     for (const monthKey of Object.keys(byMonth).sort()) {
                         const orders = byMonth[monthKey];
-                        const totals = monthTotals(orders);
+                        const totals = { ...monthTotals(monthKey, allOrders.value), valid: orders.filter(o => VALID_STATUS.includes(o.status)), cancelled: orders.filter(o => o.status === 'cancelled') };
                         const wb = buildReportWorkbook({
                             title: monthKey,
                             totalOrders: totals.totalOrders,
@@ -3019,8 +3066,15 @@ const salesReport = computed(() => {
                             const { key, ...rest } = o;
                             updates[`monthlyArchives/${monthKey}/orders/${o.key}`] = rest;
                             updates[`orders/${o.key}`] = null;
+                            getRefundRecords(o).forEach(r => {
+                                if (!r.historyRefund || r.status !== 'completed' || !r.id) return;
+                                const refundMonth = stampKey(Number(r.completedAt), 7);
+                                if (!refundMonth || refundMonth === monthKey) return;
+                                updates[`monthlyArchives/${refundMonth}/refunds/${r.id}`] = { id: r.id, amount: Number(r.amount) || 0, method: r.method || '現金', completedAt: Number(r.completedAt) || 0, historyRefund: true, status: r.status, orderKey: o.key };
+                            });
                         });
                         updates[`monthlyArchives/${monthKey}/meta`] = { archivedAt: Date.now(), orderCount: orders.length, fileName: `市集銷售總表_${monthKey}.xlsx` };
+                        updates[`archiveIndex/${monthKey}`] = { orderCount: orders.length, archivedAt: Date.now() };
                         await update(dbRef(db), updates);
                         archiveDownloadMonths.value = [...archiveDownloadMonths.value.filter(a => a.month !== monthKey), { month: monthKey, orderCount: orders.length }];
                         showArchiveDownloadModal.value = true;
@@ -3640,6 +3694,7 @@ const removeMenuItem = (item) => {
             const getPendingRefundAmount = (order) => getRefundRecords(order).filter(r => r.status !== 'completed').reduce((sum,r) => sum + (Number(r.amount) || 0), 0);
             const getOrderRefundTotal = (order) => getRefundRecords(order).reduce((sum, record) => sum + (Number(record.amount) || 0), 0);
             const getCompletedRefundTotal = (order) => getRefundRecords(order).filter(record => record.status === 'completed').reduce((sum, record) => sum + (Number(record.amount) || 0), 0);
+            const hasCompletedFullCancellation = (order) => getRefundRecords(order).some(record => record.fullCancellation && record.status === 'completed');
             const openOrderAmountModal = (order) => { selectedAmountOrderKey.value = order?.key || null; showOrderAmountModal.value = true; };
             const formatRecordTime = (value) => {
                 const n = Number(value);
@@ -3656,7 +3711,7 @@ const removeMenuItem = (item) => {
                 if (order?.cancelAllRequested) { alert('這筆訂單已整單取消，不能再單品退款。整單退款請到「明細／金額」按確認已退款。'); return; }
                 const item = source === 'addon' ? order?.addonPayments?.[addonKey]?.items?.[index] : order?.items?.[index];
                 if (!item) return;
-                const remainingQty = Math.max(0, (Number(item.qty) || 0) - Math.max(0, Number(item.servedQty) || 0));
+                const remainingQty = Math.max(0, (Number(item.qty) || 0) - Math.max(Number(item.servedQty) || 0, getRefundedQty(order, item, addonKey || 'main')));
                 if (remainingQty < 1) { alert('這個品項已全部出餐，無法再取消。'); return; }
                 cancelSelection.value = { ...cancelSelection.value, [order.key]: { source, index, addonKey, itemUid: item.uid || null, itemName: item.name || '', itemPrice: Number(item.price) || 0, qty: 1, max: remainingQty } };
             };
@@ -3724,9 +3779,10 @@ const removeMenuItem = (item) => {
                     const paymentForAddon = isAddon ? { ...(freshOrder.addonPayments?.[addonKey] || {}) } : null;
                     const isLastAddonItem = isAddon && sourceItems.length === 1 && qty >= Number(previewItem.qty || 0);
                     const sourcePaymentMethod = (isAddon ? paymentForAddon?.paymentMethod : freshOrder.paymentMethod) === 'LINE Pay' ? 'LINE Pay' : '現金';
-                    const amount = isLastAddonItem
-                        ? Math.max(0, Number(paymentForAddon?.amount) || ((Number(previewItem.price) || 0) * qty))
-                        : Math.max(0, (Number(previewItem.price) || 0) * qty);
+                    assertKnownRefunds(freshOrder);
+                    const payKey = isAddon ? addonKey : 'main';
+                    if (qty > (Number(previewItem.qty) || 0) - getRefundedQty(freshOrder, previewItem, payKey)) { alert('這個品項有部分已退費，可取消份數不足。'); return; }
+                    const amount = itemRefundAmount(freshOrder, payKey, previewItem, qty);
                     const remainingOrderAmount = Math.max(0, Number(freshOrder.total) || 0);
                     if (!Number.isFinite(amount) || amount <= 0 || amount > remainingOrderAmount) {
                         alert(`退款金額異常，已暫停取消，避免超額退款。
@@ -3770,9 +3826,7 @@ const removeMenuItem = (item) => {
 
                         const currentPayment = isAddon ? { ...(nextPayments[addonKey] || {}) } : null;
                         const currentIsLastAddon = isAddon && currentSource.length === 1 && qty >= Number(currentItem.qty || 0);
-                        const calculatedAmount = currentIsLastAddon
-                            ? Math.max(0, Number(currentPayment?.amount) || ((Number(currentItem.price) || 0) * qty))
-                            : Math.max(0, (Number(currentItem.price) || 0) * qty);
+                        const calculatedAmount = itemRefundAmount(current, payKey, currentItem, qty);
                         if (Math.abs(calculatedAmount - amount) > 0.001 || calculatedAmount > (Number(current.total) || 0)) {
                             abortReason = '訂單金額已變動，取消操作已停止，請重新確認金額。';
                             return;
@@ -3818,7 +3872,7 @@ const removeMenuItem = (item) => {
                         const records = getRefundRecords(current).map(r => ({ ...r }));
                         records.push({
                             id: recordId, items: recordItems, amount, status: 'pending', method: '現金',
-                            sourcePaymentMethod, createdAt, addonPaymentKey: addonKey, stockRestored
+                            sourcePaymentMethod, createdAt, addonPaymentKey: addonKey, paymentKey: payKey, stockRestored
                         });
                         current.refundRecords = records;
                         current.refundStatus = 'pending';
@@ -3860,19 +3914,12 @@ const removeMenuItem = (item) => {
                 }
             };
             const historyRefundSelection = ref({});
-            const getRefundedQty = (order, item) => {
-                let total = 0;
-                getRefundRecords(order).forEach(r => (r.items || []).forEach(i => {
-                    if (i.name === item.name && Number(i.unitPrice || 0) === Number(item.price || 0)) total += Number(i.qty) || 0;
-                }));
-                return total;
-            };
             const openHistoryRefundSelector = (order, source, item, addonKey = null) => {
                 const items = source === 'addon' ? (order?.addonPayments?.[addonKey]?.items || []) : (order?.items || []);
                 const index = item?.uid ? items.findIndex(i => i.uid === item.uid) : items.findIndex(i => i.name === item.name && Number(i.price || 0) === Number(item.price || 0));
                 if (index < 0) return;
                 const found = items[index];
-                const max = Math.max(0, (Number(found.qty) || 0) - getRefundedQty(order, found));
+                const max = Math.max(0, (Number(found.qty) || 0) - getRefundedQty(order, found, addonKey || 'main'));
                 if (max < 1) { alert('這個品項已經退過了，不能再退。'); return; }
                 historyRefundSelection.value = { ...historyRefundSelection.value, [order.key]: { source, index, addonKey, itemUid: found.uid || null, itemName: found.name || '', itemPrice: Number(found.price) || 0, qty: 1, max } };
             };
@@ -3900,9 +3947,10 @@ const removeMenuItem = (item) => {
                 const max = Math.max(0, (Number(previewItem.qty) || 0) - getRefundedQty(freshOrder, previewItem));
                 if (!Number.isInteger(qty) || qty < 1 || qty > max) { alert('退費份數已超過可退數量，請重新選取。'); return; }
                 const sourcePaymentMethod = (isAddon ? freshOrder.addonPayments?.[addonKey]?.paymentMethod : freshOrder.paymentMethod) === 'LINE Pay' ? 'LINE Pay' : '現金';
-                const amount = Math.max(0, (Number(previewItem.price) || 0) * qty);
-                const remainingOrderAmount = Math.max(0, (Number(freshOrder.total) || 0) - getOrderRefundTotal(freshOrder));
-                if (!Number.isFinite(amount) || amount <= 0 || amount > remainingOrderAmount) { alert('退款金額異常，已暫停退費，避免超額退款。'); return; }
+                try { assertKnownRefunds(freshOrder); } catch (e) { alert(e.message); return; }
+                const payKey = isAddon ? addonKey : 'main';
+                let amount = itemRefundAmount(freshOrder, payKey, previewItem, qty);
+                if (!(amount > 0)) { alert('這筆付款已沒有可退金額。'); return; }
                 if (!confirm(`確認退費「${previewItem.name || '餐點'} ×${qty}」？\n本次待退款 $${amount.toLocaleString('zh-TW')}。\n退費後請到「明細」按確認已退款。`)) return;
                 const recordId = `rf_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
                 const createdAt = Date.now();
@@ -3914,10 +3962,12 @@ const removeMenuItem = (item) => {
                     const currentItem = currentSource[currentIndex];
                     const stillMatches = currentItem && (selection.itemUid ? currentItem.uid === selection.itemUid : currentItem.name === selection.itemName && Number(currentItem.price || 0) === Number(selection.itemPrice || 0));
                     if (!stillMatches) { abortReason = '這筆餐點已被其他操作修改，請重新選取。'; return; }
+                    amount = itemRefundAmount(current, payKey, currentItem, qty);
+                    if (!(amount > 0)) return;
                     let refunded = 0;
-                    (current.refundRecords || []).forEach(r => (r.items || []).forEach(i => { if (i.name === currentItem.name && Number(i.unitPrice || 0) === Number(currentItem.price || 0)) refunded += Number(i.qty) || 0; }));
+                    (current.refundRecords || []).filter(r => r.historyRefund && recordPayKey(current, r) === payKey).forEach(r => (r.items || []).forEach(i => { if (i.name === currentItem.name && Number(i.unitPrice || 0) === Number(currentItem.price || 0)) refunded += Number(i.qty) || 0; }));
                     if (Number(currentItem.qty || 0) - refunded < qty) { abortReason = '這個品項已退過部分份數，剩餘可退數量不足。'; return; }
-                    const record = { id: recordId, items: [{ name: currentItem.name, qty, unitPrice: Number(currentItem.price) || 0 }], amount, status: 'pending', method: sourcePaymentMethod, sourcePaymentMethod, createdAt, historyRefund: true };
+                    const record = { id: recordId, items: [{ name: currentItem.name, qty, unitPrice: Number(currentItem.price) || 0 }], amount, status: 'pending', method: sourcePaymentMethod, sourcePaymentMethod, createdAt, historyRefund: true, paymentKey: payKey };
                     current.refundRecords = [...(current.refundRecords || []), record];
                     current.refundStatus = 'pending';
                     current.refundDue = (current.refundRecords || []).filter(r => r.status !== 'completed').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
@@ -4078,6 +4128,11 @@ ${itemSummary || '取消品項'}
                     return;
                 }
 
+                if (order.isAddon && newStatus === 'paid') {
+                    const p = (await get(dbRef(db, `orders/${order.parentKey}`))).val();
+                    if (p && (p.status === 'cancelled' || p.status === 'cancel_requested' || p.cancelAllRequested)) { alert('主單已取消或正在取消中，不能收這筆加點。請移除加點單，需要的話重新下單。'); return; }
+                }
+
                 let paymentLockAcquired = false;
                 if (newStatus === 'paid' && order.stockDeducted === false) {
                     const lock = await runTransaction(dbRef(db, `orders/${order.key}`), current => {
@@ -4107,22 +4162,21 @@ ${itemSummary || '取消品項'}
                         parent = parentSnap.exists() ? { ...parentSnap.val(), key: parent.key } : null;
                     }
                     if (parent && !['done', 'archived'].includes(parent.status)) {
-                        const mergedItems = [...(parent.items || [])];
-                        order.items.forEach((item, addonItemIndex) => { mergedItems.push({ ...item, name: item.name + ' [加點]', servedQty: 0, addonPaymentKey: order.key, addonItemIndex }); });
-                        const updates = {};
-                        updates[`orders/${parent.key}/items`] = mergedItems;
-                        updates[`orders/${parent.key}/baseTotal`] = parent.baseTotal !== undefined ? Number(parent.baseTotal) : (Number(parent.total) || 0);
-                        updates[`orders/${parent.key}/total`] = (Number(parent.total) || 0) + (Number(order.total) || 0);
-                        updates[`orders/${parent.key}/originalBaseTotal`] = parent.originalBaseTotal !== undefined ? Number(parent.originalBaseTotal) : getBaseOrderAmount(parent);
-                        updates[`orders/${parent.key}/originalAddonTotal`] = (parent.originalAddonTotal !== undefined ? Number(parent.originalAddonTotal) : getAddonOrderAmount(parent)) + (Number(order.total) || 0);
-                        updates[`orders/${parent.key}/originalTotal`] = (parent.originalTotal !== undefined ? Number(parent.originalTotal) : (Number(parent.total) || 0)) + (Number(order.total) || 0);
-                        if (order.note) updates[`orders/${parent.key}/note`] = parent.note ? `${parent.note} + ${order.note}` : order.note;
-                        updates[`orders/${parent.key}/addonPayments/${order.key}`] = { paymentMethod: selectedMethod, amount: Number(order.total) || 0, items: order.items || [], checkoutOptions: order.checkoutOptions || [], timeString: order.timeString || '', estimatedPickupAt: Number(order.estimatedPickupAt) || null, paidAt: Date.now() };
-                        updates[`orders/${parent.key}/stockDeducted`] = true;
-                        if (parent.status === 'done') updates[`orders/${parent.key}/status`] = 'paid';
-                        updates[`orders/${order.key}`] = null;
-                        await update(dbRef(db), updates);
-                    } else {
+                        const merged = await runTransaction(dbRef(db, 'orders'), all => {
+                                if (!all) return all;
+                                const p = all[parent.key];
+                                if (!p || !all[order.key] || !['pending','paid'].includes(p.status) || p.cancelAllRequested) return;
+                                const add = Number(order.total) || 0, off = Number(order.discountAmount) || 0;
+                                const base = getBaseOrderAmount(p), baseOrig = p.originalBaseTotal ?? base, addOrig = p.originalAddonTotal ?? getAddonOrderAmount(p), allOrig = p.originalTotal ?? (Number(p.total) || 0);
+                                p.items = [...(p.items || []), ...order.items.map((item, i) => ({ ...item, name: item.name + ' [加點]', servedQty: 0, addonPaymentKey: order.key, addonItemIndex: i }))];
+                                Object.assign(p, { baseTotal: base, total: (Number(p.total) || 0) + add, originalBaseTotal: baseOrig, originalAddonTotal: Number(addOrig) + add, originalTotal: Number(allOrig) + add, stockDeducted: true });
+                                if (order.note) p.note = p.note ? `${p.note} + ${order.note}` : order.note;
+                                p.addonPayments = { ...(p.addonPayments || {}), [order.key]: { paymentMethod: selectedMethod, amount: add, originalAmount: add + off, receivedAmount: add, items: order.items || [], checkoutOptions: order.checkoutOptions || [], paidAt: Date.now() } };
+                                delete all[order.key];
+                                return all;
+                            });
+                            if (!merged.committed) throw new Error('主單狀態已變更');
+                        } else {
                         await update(dbRef(db), {
                             [`orders/${order.key}/isAddon`]: null,
                             [`orders/${order.key}/status`]: 'paid',
@@ -4139,7 +4193,8 @@ ${itemSummary || '取消品項'}
                     [`orders/${order.key}/stockDeducted`]: newStatus === 'paid' ? true : !!order.stockDeducted,
                     [`orders/${order.key}/paidAt`]: newStatus === 'paid' ? serverTimestamp() : (order.paidAt || null),
                     [`orders/${order.key}/paymentProcessing`]: newStatus === 'paid' ? false : !!order.paymentProcessing,
-                    [`orders/${order.key}/paymentMethod`]: selectedMethod
+                    [`orders/${order.key}/paymentMethod`]: selectedMethod,
+                        ...(order.status === 'pending' && newStatus === 'paid' ? { [`orders/${order.key}/originalAmount`]: getBaseOrderAmount(order) + (Number(order.discountAmount) || 0), [`orders/${order.key}/receivedAmount`]: getBaseOrderAmount(order) } : {})
                 });
                 } catch (statusError) {
                     console.error('訂單狀態寫入失敗：', statusError);
@@ -4161,7 +4216,8 @@ ${itemSummary || '取消品項'}
             const buildFullCancellationRefundRecords = (order) => {
                 const createdAt = Date.now();
                 const records = [];
-                const mainAmount = Math.max(0, Number(getBaseOrderAmount(order)) || 0);
+                assertKnownRefunds(order);
+                const mainAmount = paymentRemaining(order, 'main');
                 const mainItems = (order.items || [])
                     .filter(item => !String(item.name || '').includes(' [加點]'))
                     .map(item => ({ name: item.name, qty: Number(item.qty) || 0, unitPrice: Number(item.price) || 0 }));
@@ -4174,7 +4230,7 @@ ${itemSummary || '取消品項'}
                     });
                 }
                 Object.entries(order.addonPayments || {}).forEach(([addonKey, payment], index) => {
-                    const amount = Math.max(0, Number(payment?.amount) || 0);
+                    const amount = paymentRemaining(order, addonKey);
                     if (amount <= 0) return;
                     records.push({
                         id: `rf_${createdAt}_addon_${index}`, addonPaymentKey: addonKey,
@@ -4190,21 +4246,25 @@ ${itemSummary || '取消品項'}
             const approveCancellation = async (order) => {
                 if (order.status !== 'cancel_requested') return;
                 const shouldRestoreStock = hasStockBeenDeducted(order) && !order.stockRestored;
-                const amount = Math.max(0, Number(order.total) || 0);
+                let added, records, amount;
+                try { added = buildFullCancellationRefundRecords(order); } catch (e) { alert(e.message); return; }
+                records = [...getRefundRecords(order), ...added];
+                amount = records.filter(r => r.status !== 'completed').reduce((n, r) => n + (Number(r.amount) || 0), 0);
                 if (!confirm(`確認整張單取消訂單 #${order.number}？${shouldRestoreStock ? '\n已扣的庫存會一起加回去。' : ''}\n待退款金額：$${amount.toLocaleString('zh-TW')}`)) return;
+                let stockDone = false, saved = false;
                 try {
-                    if (shouldRestoreStock) { const ok = await adjustOrderStock(order, 1); if (!ok) { alert('庫存還沒加回去，請稍後重試。'); return; } }
-                    const records = buildFullCancellationRefundRecords(order);
+                    if (shouldRestoreStock) { const ok = await adjustOrderStock(order, 1); if (!ok) { alert('庫存還沒加回去，請稍後重試。'); return; } stockDone = true; }
                     await update(dbRef(db), {
                         [`orders/${order.key}/status`]: 'paid', [`orders/${order.key}/cancelAllRequested`]: true,
                         [`orders/${order.key}/cancelledBy`]: 'staff', [`orders/${order.key}/stockRestored`]: shouldRestoreStock,
                         [`orders/${order.key}/refundRecords`]: records, [`orders/${order.key}/refundStatus`]: amount > 0 ? 'pending' : 'none',
                         [`orders/${order.key}/refundDue`]: amount
                     });
+                    saved = true;
                     if (amount === 0) await update(dbRef(db, `orders/${order.key}`), { status:'cancelled', cancelledAt:Date.now() });
                     if (!await releaseScheduledSlotReservation(order)) alert('取消已處理，但預定名額沒有空出來，請稍後再試。');
                     if (String(order.number) === String((await get(dbRef(db, 'currentCallingNumber'))).val())) await set(dbRef(db, 'currentCallingNumber'), null);
-                } catch (error) { reportPageError(error?.message || error, error?.stack); alert('取消處理失敗：' + (error?.message || error)); }
+                } catch (error) { if (stockDone && !saved) await adjustOrderStock(order, -1).catch(() => {}); reportPageError(error?.message || error, error?.stack); alert('取消處理失敗：' + (error?.message || error)); }
             };
 
             const rejectCancellation = async (order) => {
@@ -4218,24 +4278,26 @@ ${itemSummary || '取消品項'}
 
             const restoreCancelledOrder = async (order) => {
                 if (!order.cancelAllRequested) return;
-                if (getCompletedRefundTotal(order) > 0) { alert('退款已經退完了，不能復原，請重新下一張單。'); return; }
+                if (hasCompletedFullCancellation(order)) { alert('這次整單取消的退款已經退了，不能復原，請重新下一張單。'); return; }
                 if (!confirm(`確定復原 #${order.number} 的取消？\n訂單會回到製作中，待退款會清掉。`)) return;
+                let stockDone = false;
                 try {
                     if (order.stockRestored) {
                         const ok = await adjustOrderStock(order, -1);
                         if (!ok) { alert('庫存重新扣回失敗，訂單尚未復原，請確認庫存後再試。'); return; }
+                        stockDone = true;
                     }
                     await update(dbRef(db), {
                         [`orders/${order.key}/status`]: 'paid',
                         [`orders/${order.key}/cancelAllRequested`]: false,
                         [`orders/${order.key}/cancelledAt`]: null,
                         [`orders/${order.key}/cancelledBy`]: null,
-                        [`orders/${order.key}/refundRecords`]: (order.refundRecords || []).filter(r => r.status === 'completed'),
-                        [`orders/${order.key}/refundDue`]: 0,
-                        [`orders/${order.key}/refundStatus`]: 'none',
+                        [`orders/${order.key}/refundRecords`]: (order.refundRecords || []).filter(r => !r.fullCancellation),
+                        [`orders/${order.key}/refundDue`]: pendingRefundSum([{ refundRecords: (order.refundRecords || []).filter(r => !r.fullCancellation) }]),
+                        [`orders/${order.key}/refundStatus`]: (order.refundRecords || []).some(r => !r.fullCancellation && r.status !== 'completed') ? 'pending' : 'none',
                         [`orders/${order.key}/stockRestored`]: false
                     });
-                } catch (error) { reportPageError(error?.message || error, error?.stack); alert('復原失敗：' + (error?.message || error)); }
+                } catch (error) { if (stockDone) await adjustOrderStock(order, 1).catch(() => {}); reportPageError(error?.message || error, error?.stack); alert('復原失敗：' + (error?.message || error)); }
             };
 
             const undoCallOrder = async (order) => {
@@ -4302,11 +4364,14 @@ const deleteOrder = async (order) => {
     if (order.cancelAllRequested) { alert('這筆訂單已整單取消，退款請到「明細／金額」完成，不要重複取消。'); return; }
     if (order.status === 'paid' || order.status === 'cancel_requested') {
         const shouldRestoreStock = hasStockBeenDeducted(order) && !order.stockRestored;
-        const amount = Math.max(0, Number(order.total) || 0);
+        let added, records, amount;
+                try { added = buildFullCancellationRefundRecords(order); } catch (e) { alert(e.message); return; }
+                records = [...getRefundRecords(order), ...added];
+                amount = records.filter(r => r.status !== 'completed').reduce((n, r) => n + (Number(r.amount) || 0), 0);
         if (!confirm(`確認整張單取消訂單 #${order.number}？${shouldRestoreStock ? '\n已扣的庫存會加回去。' : ''}\n待退款金額：$${amount.toLocaleString('zh-TW')}`)) return;
-        try {
-            if (shouldRestoreStock) { const ok = await adjustOrderStock(order, 1); if (!ok) { alert('把庫存加回去失敗，訂單尚未取消。'); return; } }
-            const records = buildFullCancellationRefundRecords(order);
+        let stockDone = false, saved = false;
+                try {
+            if (shouldRestoreStock) { const ok = await adjustOrderStock(order, 1); if (!ok) { alert('把庫存加回去失敗，訂單尚未取消。'); return; } stockDone = true; }
             await update(dbRef(db), {
                 [`orders/${order.key}/status`]: amount > 0 ? 'paid' : 'cancelled',
                 [`orders/${order.key}/cancelAllRequested`]: true,
@@ -4317,8 +4382,9 @@ const deleteOrder = async (order) => {
                 [`orders/${order.key}/refundStatus`]: amount > 0 ? 'pending' : 'none',
                 [`orders/${order.key}/refundDue`]: amount
             });
+                    saved = true;
             if (!await releaseScheduledSlotReservation(order)) alert('取消已處理，但預定名額沒有空出來，請稍後再試。');
-        } catch (error) { reportPageError(error?.message || error, error?.stack); alert('取消訂單失敗：' + (error?.message || error)); }
+        } catch (error) { if (stockDone && !saved) await adjustOrderStock(order, -1).catch(() => {}); reportPageError(error?.message || error, error?.stack); alert('取消訂單失敗：' + (error?.message || error)); }
     } else if (order.status === 'pending') {
         if (confirm(`確定取消尚未付款的訂單 #${order.number}？\n未付款訂單取消後將直接移除，不列入營收。`)) {
             if (!await releaseScheduledSlotReservation(order)) { alert('預定名額更新失敗，暫不移除訂單。'); return; }
@@ -4878,7 +4944,7 @@ const toggleItemReady = (order, itemIndex) => changeItemServed(order, itemIndex,
             return { 
                 shopName, isLoggedIn, loginUser, loginPass, loginError, checkLogin, isLoggingIn, showLoginPassword, logout,
                 selectedDate, isToday, formattedDateString, pendingOrders, processingOrders, scheduledOrders, promoteScheduledOrder, historyOrders, cancelledOrders, refundOrders, markRefundGroupCompleted, getRefundRecords, getPendingRefundAmount, getOrderRefundTotal, getCompletedRefundTotal, openOrderAmountModal, showOrderAmountModal, selectedAmountOrder, getPendingRefundGroups, getRefundSourceMethod, refundMethodSelections, formatRecordTime, canCompleteOrder, areAllItemsReady, cancelSelection, openCancelSelector, adjustCancelQty, confirmItemCancellation, getAddonPayments, getBaseOrderAmount, getAddonOrderAmount, getMainOrderItems, changeItemServed, changeAddonItemServed, getServedItemQty, getRemainingItemQty, deleteAddonPaymentItem,
-                dailyRevenue, cashRevenue, linePayRevenue, completedOrdersCount, lowStockItems, showLowStockModal, restoreAutoDisabledStockItem, toggleMenuItemActive, getOrderItemStock, readyToPickupOrders, reportRefundRecords, salesReport, showReport, updateStatus, exportCombinedReport, monthlyArchives, downloadArchivedMonthReport, selectedReportMonth, reportMonthOptions, formatReportMonth, reportMonthSummary, reportMonthLoading, downloadSelectedMonthReport, archiveDownloadMonths, showArchiveDownloadModal, historyRefundSelection, openHistoryRefundSelector, adjustHistoryRefundQty, confirmHistoryItemRefund, getRefundedQty, cancelRequestedOrders, approveCancellation, rejectCancellation, archiveOrder, restoreCancelledOrder, undoCallOrder, discountTargetOrder, discountMode, discountInput, discountBaseTotal, discountPreviewAmount, openDiscountModal, applyDiscount, confirmDiscount,
+                dailyRevenue, pendingRefundTotal, hasCompletedFullCancellation, cashRevenue, linePayRevenue, completedOrdersCount, lowStockItems, showLowStockModal, restoreAutoDisabledStockItem, toggleMenuItemActive, getOrderItemStock, readyToPickupOrders, reportRefundRecords, salesReport, showReport, updateStatus, exportCombinedReport, monthlyArchives, downloadArchivedMonthReport, selectedReportMonth, reportMonthOptions, formatReportMonth, reportMonthSummary, reportMonthLoading, downloadSelectedMonthReport, archiveDownloadMonths, showArchiveDownloadModal, historyRefundSelection, openHistoryRefundSelector, adjustHistoryRefundQty, confirmHistoryItemRefund, getRefundedQty, cancelRequestedOrders, approveCancellation, rejectCancellation, archiveOrder, restoreCancelledOrder, undoCallOrder, discountTargetOrder, discountMode, discountInput, discountBaseTotal, discountPreviewAmount, openDiscountModal, applyDiscount, confirmDiscount,
                 shopIsOpen, toggleShopStatus, deleteOrder, voidHistoryOrder, deleteOrderItem, openPendingItemSelector, confirmPendingItemRemoval, toggleItemReady,
                 deleteAllOrdersByDate, isDeviceClockWrong, currentTab, frontTab, isDesktop, menuSettings, 
                 brandSettings, waitSettings, savedWaitMinutes, waitApplyScope, saveWaitSettings, waitSettingsSaveState, scheduledCapacitySettings, showBatchPickupModal, showScheduledOrdersModal, showScheduledSettingsModal, batchPickupMode, batchPickupMinutes, batchPickupTime, formatPickupTime, formatPickupTimeInput, scheduledTimeSlotOptions, scheduledTimeSelectOptions, getNextScheduledSlot, saveOrderPickupTime, lockOrderPickupTime, unlockOrderPickupTime, isPickupTimeLate, applyBatchPickupAdjustment, addonMergeOrder, addonMergeMethod, addonMergeParent, showAddonDelayPrompt, showAddonDelayPicker, addonDelaySelectedTime, addonDelaySuggestedTime, addonDelayMerging, openAddonMergePrompt, closeAddonMergePrompt, chooseAddonDelayNo, chooseAddonDelayYes, cancelAddonDelayPicker, confirmAddonDelayPicker,
