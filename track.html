@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.8 2026-12-15 修改：分店網址小寫b自動當B店、本機追蹤單號依店別（Firebase專案＋分店）區隔避免兩家店串單 -->
 <!-- v1.7 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；按「我已取餐」先確認「確定已經拿到餐點了嗎？」 -->
 <html lang="zh-TW">
 <head>
@@ -360,7 +361,7 @@
     const db = getDatabase(app);
     const auth = getAuth(app);
     const branchMode = window.MARKET_CONFIG.branchMode === true;
-    const branchId = branchMode ? (new URLSearchParams(window.location.search).get('branch') === 'B' ? 'B' : 'A') : null;
+    const branchId = branchMode ? ((new URLSearchParams(window.location.search).get('branch') || '').toUpperCase() === 'B' ? 'B' : 'A') : null;
     const branchRootPath = branchMode ? `branches/${branchId}` : '';
     const dbRef = (database, path) => {
         if (!branchMode) return path ? rawDbRef(database, path) : rawDbRef(database);
@@ -460,8 +461,11 @@
         }, error => { unsubscribe(); reject(error); });
     });
 
-    const STORAGE_NUMBER_KEY = 'market_pure_tracked_number';
-    const STORAGE_ORDER_KEY = 'market_pure_tracked_order_key';
+    const __shopKeySuffix = '_' + ((window.MARKET_CONFIG.firebase && window.MARKET_CONFIG.firebase.projectId) || 'shop') + (branchMode ? '_' + branchId : '');
+    const STORAGE_NUMBER_KEY = 'market_pure_tracked_number' + __shopKeySuffix;
+    const STORAGE_ORDER_KEY = 'market_pure_tracked_order_key' + __shopKeySuffix;
+    // 舊 key 有值、新 key 沒值時搬一次，避免客人正在等的單遺失
+    try { [['market_pure_tracked_number', STORAGE_NUMBER_KEY], ['market_pure_tracked_order_key', STORAGE_ORDER_KEY]].forEach(([oldKey, newKey]) => { if (!localStorage.getItem(newKey) && localStorage.getItem(oldKey)) localStorage.setItem(newKey, localStorage.getItem(oldKey)); }); } catch (e) {}
 
     const getTodayDateString = () => {
         const now = new Date();

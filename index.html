@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.12 2026-12-15 修改：分店網址小寫b自動當B店、本機訂單紀錄依店別（Firebase專案）區隔避免兩家店串單 -->
 <!-- v1.11 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；按「我已取餐」先確認「確定已經拿到餐點了嗎？」 -->
 <!-- v1.10 2026-12-12 修改：錯誤紀錄（頁面出錯自動記到 errorLogs，後台「錯誤紀錄」可查） -->
 <!-- v1.9 2026-12-11 修改：分店模式（branchMode 時資料讀寫 branches/A|B、本機紀錄依分店區隔） -->
@@ -555,7 +556,7 @@
     const app = initializeApp(window.MARKET_CONFIG.firebase, 'market-customer');
     const db = getDatabase(app);
     const auth = getAuth(app);
-    const storageKey = (key) => branchMode ? `${key}_${branchId}` : key;
+    const storageKey = (key) => `${key}_${(window.MARKET_CONFIG.firebase && window.MARKET_CONFIG.firebase.projectId) || 'shop'}${branchMode ? '_' + branchId : ''}`;
     const createTrackingToken = () => {
         const bytes = new Uint8Array(32);
         window.crypto.getRandomValues(bytes);
@@ -570,7 +571,9 @@
         }, error => { unsubscribe(); reject(error); });
     });
     const branchMode = window.MARKET_CONFIG.branchMode === true;
-    const branchId = branchMode ? (new URLSearchParams(window.location.search).get('branch') === 'B' ? 'B' : 'A') : null;
+    const branchId = branchMode ? ((new URLSearchParams(window.location.search).get('branch') || '').toUpperCase() === 'B' ? 'B' : 'A') : null;
+    // 本機紀錄改依店別區隔：舊 key 有值、新 key 沒值時搬一次，避免客人正在等的單遺失
+    try { ['market_order_key','market_addon_key','market_tracked_number','market_tracked_order_key'].forEach(k => { const oldKey = branchMode ? `${k}_${branchId}` : k; if (!localStorage.getItem(storageKey(k)) && localStorage.getItem(oldKey)) localStorage.setItem(storageKey(k), localStorage.getItem(oldKey)); }); } catch (e) {}
     const branchRootPath = branchMode ? `branches/${branchId}` : '';
     const dbRef = (database, path) => {
         if (!branchMode) return path ? rawDbRef(database, path) : rawDbRef(database);
