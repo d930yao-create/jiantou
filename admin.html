@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v2.27 2026-12-13 修改：舊單折扣比例只用主單原額、復原只看本次整單取消退款、CDN 換回原來源、月存檔改 archiveIndex＋舊月按需抓取＋跨月退款副本 -->
+<!-- v2.29 2026-12-13 修改：舊單折扣比例只用主單原額、復原只看本次整單取消退款、CDN 換回原來源、月存檔改 archiveIndex＋舊月按需抓取＋跨月退款副本 -->
 <!-- v2.25 2026-12-13 修改：退款/整單取消/復原/營收/月存檔算法修正；加點併單防呆；菜單編輯不被庫存更新洗掉 -->
 <!-- v2.24 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；後台多開分頁提醒＋回到頁面自動跳回今天 -->
 <!-- v2.19 2026-12-12 修改：報表每月存檔紀錄列表改月份選擇一行（選月份看該月營收總額／訂單數／下載 Excel，當月與舊月同口徑）；自動存檔搬移不動 -->
@@ -133,10 +133,10 @@
     <div v-else class="flex-1 flex flex-col h-full overflow-hidden">
         <header class="bg-white px-2.5 sm:px-4 py-2 border-b flex items-center justify-between gap-2 shadow-sm z-10 flex-shrink-0 min-w-0">
             <div class="flex items-center gap-1.5 min-w-0">
-                <span class="text-xs sm:text-sm font-bold bg-stone-100 border border-stone-200 rounded-lg px-3 py-2">{{ shopName || '未命名商店' }}</span>
-                <select v-if="branchMode" :value="branchId" @change="switchBranch($event.target.value)" class="text-xs sm:text-sm font-bold bg-amber-50 border border-amber-200 rounded-lg px-2 py-2" title="切換分店">
-                    <option value="A">A店</option>
-                    <option value="B">B店</option>
+                <span v-if="!branchMode" class="text-xs sm:text-sm font-bold bg-stone-100 border border-stone-200 rounded-lg px-3 py-2 truncate">{{ shopName || '未命名商店' }}</span>
+                <select v-else :value="branchId" @change="switchBranch($event.target.value)" class="text-xs sm:text-sm font-bold bg-stone-100 border border-stone-200 rounded-lg px-2 py-2 max-w-[46vw] truncate" title="點一下切換分店">
+                    <option value="A">{{ branchId === 'A' ? (shopName || 'A店') : 'A店' }}</option>
+                    <option value="B">{{ branchId === 'B' ? (shopName || 'B店') : 'B店' }}</option>
                 </select>
                 <button @click="toggleShopStatus" class="flex items-center gap-1 px-2 py-2 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap" :class="shopIsOpen ? 'bg-green-100 text-green-700' : 'bg-stone-200 text-stone-500'">
                     <span class="w-1.5 h-1.5 rounded-full" :class="shopIsOpen ? 'bg-green-500' : 'bg-stone-400'"></span>{{ shopIsOpen ? '營業中' : '休息中' }}
@@ -162,7 +162,7 @@
             <section v-show="currentTab === 'pending' || isDesktop" class="flex-1 min-w-[220px] bg-white rounded-xl shadow-sm flex flex-col border-t-4 border-gray-400 overflow-hidden min-h-0 lg:flex">
                 <header class="p-2 bg-gray-100 font-bold text-stone-500 text-xs flex items-center justify-between px-2 flex-shrink-0">
                     <span>待結帳</span>
-                    <div class="flex items-center gap-2"><button @click="showBatchPickupModal = true" class="px-2 py-1 rounded-full bg-white border border-stone-200 text-stone-600 text-[10px] font-bold">批次調整時間</button><span class="bg-gray-200 px-2 rounded-full text-[10px]">{{ pendingOrders.length }}</span></div>
+                    <div class="flex items-center gap-2"><button @click="showBatchPickupModal = true" class="px-2 py-1 rounded-full bg-white border border-stone-200 text-stone-600 text-[10px] font-bold whitespace-nowrap">批次調整時間</button><span class="bg-gray-200 px-2 rounded-full text-[10px]">{{ pendingOrders.length }}</span></div>
                 </header>
                 <div class="flex-1 overflow-y-auto p-2 space-y-2">
                     <div v-if="cancelRequestedOrders.length" class="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
@@ -259,11 +259,11 @@
             <section v-show="currentTab === 'processing' || isDesktop" class="flex-1 min-w-[220px] bg-white rounded-xl shadow-sm flex flex-col border-t-4 border-primary overflow-hidden min-h-0 lg:flex relative">
                 <header class="p-2 bg-red-50 text-primary flex-shrink-0 border-b border-red-100">
                     <div class="font-bold text-xs flex justify-between items-center px-1">
-                        <div class="flex items-center gap-2"><span>製作中</span><span class="bg-red-100 px-2 py-0.5 rounded-full text-[10px]">{{ processingOrders.length }}</span></div>
+                        <div class="hidden lg:flex items-center gap-2"><span>製作中</span><span class="bg-red-100 px-2 py-0.5 rounded-full text-[10px]">{{ processingOrders.length }}</span></div>
                         <div class="flex items-center gap-1">
-                            <button @click="showScheduledOrdersModal = true" class="flex items-center gap-1 bg-white border border-amber-200 px-2 py-1 rounded-full text-amber-800 shadow-sm active:scale-95"><span class="material-icons-round text-[14px]">event</span><span class="text-[10px] font-bold">預定單 {{ scheduledOrders.length }}</span></button>
-                            <button @click="showBatchPickupModal = true" class="flex items-center gap-1 bg-white border border-stone-200 px-2 py-1 rounded-full text-stone-600 shadow-sm active:scale-95"><span class="material-icons-round text-[14px]">schedule</span><span class="text-[10px] font-bold">批次調整時間</span></button>
-                            <button @click="showPrepStats = !showPrepStats" class="flex items-center gap-1 bg-white border border-red-200 px-2 py-1 rounded-full text-primary shadow-sm active:scale-95 transition-all"><span class="material-icons-round text-[14px]">kitchen</span><span class="text-[10px] font-bold">待製作餐點</span></button>
+                            <button @click="showScheduledOrdersModal = true" class="flex items-center gap-1 bg-white border border-amber-200 px-2 py-1 rounded-full text-amber-800 shadow-sm active:scale-95"><span class="material-icons-round text-[14px]">event</span><span class="text-[10px] font-bold whitespace-nowrap">預定單 {{ scheduledOrders.length }}</span></button>
+                            <button @click="showBatchPickupModal = true" class="flex items-center gap-1 bg-white border border-stone-200 px-2 py-1 rounded-full text-stone-600 shadow-sm active:scale-95"><span class="material-icons-round text-[14px]">schedule</span><span class="text-[10px] font-bold whitespace-nowrap">批次調整時間</span></button>
+                            <button @click="showPrepStats = !showPrepStats" class="flex items-center gap-1 bg-white border border-red-200 px-2 py-1 rounded-full text-primary shadow-sm active:scale-95 transition-all"><span class="material-icons-round text-[14px]">kitchen</span><span class="text-[10px] font-bold whitespace-nowrap">待製作餐點</span></button>
                         </div>
                     </div>
                     <p class="px-1 pt-1.5 text-[10px] font-medium text-rose-500">點選餐點即可出餐一份；已出餐品項可在下方展開復原。</p>
@@ -388,7 +388,7 @@
                                     :disabled="!canCompleteOrder(order)"
                                     :class="!canCompleteOrder(order) ? 'opacity-40 cursor-not-allowed' : ''">
                                     <span class="material-icons-round text-base">campaign</span>
-                                    {{ getPendingRefundAmount(order) > 0 ? '退款尚未完成，暫不可出餐完成' : (order.status === 'cancel_requested' ? '請先處理取消申請' : '叫號') }}
+                                    {{ getPendingRefundAmount(order) > 0 ? '請先完成退款' : (order.status === 'cancel_requested' ? '請先處理取消申請' : '叫號') }}
                                 </button>
                             </div>
                         </div>
