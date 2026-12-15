@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v2.29 2026-12-13 修改：舊單折扣比例只用主單原額、復原只看本次整單取消退款、CDN 換回原來源、月存檔改 archiveIndex＋舊月按需抓取＋跨月退款副本 -->
+<!-- v2.30 2026-12-13 修改：舊單折扣比例只用主單原額、復原只看本次整單取消退款、CDN 換回原來源、月存檔改 archiveIndex＋舊月按需抓取＋跨月退款副本 -->
 <!-- v2.25 2026-12-13 修改：退款/整單取消/復原/營收/月存檔算法修正；加點併單防呆；菜單編輯不被庫存更新洗掉 -->
 <!-- v2.24 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；後台多開分頁提醒＋回到頁面自動跳回今天 -->
 <!-- v2.19 2026-12-12 修改：報表每月存檔紀錄列表改月份選擇一行（選月份看該月營收總額／訂單數／下載 Excel，當月與舊月同口徑）；自動存檔搬移不動 -->
@@ -450,7 +450,7 @@
                     </div>
                 </header>
                 <div class="flex-1 overflow-y-auto p-2 space-y-2 bg-stone-50/50">
-                    <article v-for="order in historyOrders" :key="order.key" :id="'order-' + order.key" class="p-3 bg-white rounded-xl border border-stone-200 shadow-sm text-sm" :class="highlightedOrderKey === order.key ? 'ring-4 ring-amber-400' : ''">
+                    <article v-for="order in visibleHistoryOrders" :key="order.key" :id="'order-' + order.key" class="p-3 bg-white rounded-xl border border-stone-200 shadow-sm text-sm" :class="highlightedOrderKey === order.key ? 'ring-4 ring-amber-400' : ''">
                         <div class="flex justify-between items-center gap-2 cursor-pointer" @click="expandedHistoryOrders[order.key] = !expandedHistoryOrders[order.key]"><span class="font-bold text-xl">#{{ order.number }}</span><span class="flex items-center gap-1.5 flex-shrink-0"><span class="text-[10px] px-2 py-1 rounded-full font-bold" :class="order.status==='done' ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-stone-500'">{{ order.status==='done' ? '可取餐' : '已取餐' }}</span><button @click.stop="openOrderAmountModal(order)" class="px-2 py-1.5 rounded-full border text-sm font-bold bg-white border-stone-200 text-primary active:bg-red-50" title="點一下看明細／金額">${{ Number(order.originalTotal ?? order.total ?? 0).toLocaleString('zh-TW') }}</button><button v-if="order.status==='done'" @click.stop="archiveOrder(order)" class="px-2.5 py-1.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">確認已取餐</button><span class="material-icons-round text-stone-400 text-lg">{{ expandedHistoryOrders[order.key] ? 'expand_less' : 'expand_more' }}</span></span></div>
                         <div v-if="expandedHistoryOrders[order.key]">
                         <div class="flex justify-between items-center mt-2 mb-3"><span class="text-xs text-stone-400">{{ order.timeString }}</span><span v-if="order.archivedBy==='customer'" class="text-[10px] text-emerald-600 font-bold">客人自己確認取餐</span></div>
@@ -473,7 +473,7 @@
                         <div class="flex items-center gap-2 mt-3"><button @click="voidHistoryOrder(order)" class="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white border border-red-200 text-red-500 text-[10px] font-bold flex-shrink-0" title="作廢此訂單"><span class="material-icons-round text-sm">delete_outline</span>作廢</button><button @click="openPosAddon(order)" class="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white border border-stone-300 text-stone-600 text-[10px] font-bold flex-shrink-0" title="加點（已叫號／已取餐會提醒重新下單）"><span class="material-icons-round text-sm">add_circle</span>加點</button><div class="ml-auto flex items-center gap-2"><button v-if="order.status==='done'" @click="undoCallOrder(order)" class="text-[10px] bg-white border border-stone-300 text-stone-600 px-3 py-1.5 rounded-full">叫錯了，回製作中</button><button @click="recallOrder(order)" class="text-[10px] bg-stone-100 px-3 py-1.5 rounded-full">再叫</button><button v-if="order.status==='done'" @click="archiveOrder(order)" class="text-[10px] bg-emerald-600 text-white px-3 py-1.5 rounded-full">確認已取餐</button><span v-else class="text-[10px] text-emerald-700 self-center">已取餐</span></div></div>
                         </div>
                     </article>
-                    <p v-if="!historyOrders.length" class="text-center text-xs text-stone-400 py-8">目前沒有已出餐訂單</p>
+                    <p v-if="historyOrders.length > visibleHistoryOrders.length" class="text-center text-[10px] text-stone-400 py-2">只顯示最近 {{ visibleHistoryOrders.length }} 筆，舊單用上方搜尋找</p><p v-if="!historyOrders.length" class="text-center text-xs text-stone-400 py-8">目前沒有已出餐訂單</p>
                 </div>
             </section>
 
@@ -2369,6 +2369,7 @@ const moveCategoryDown = (idx) => {
             }));
             const scheduledOrders = computed(() => filteredOrders.value.filter(o => !o.isAddon && o.isScheduledOrder === true && ['paid', 'cancel_requested'].includes(o.status)).sort((a,b) => Number(a.estimatedPickupAt || 0) - Number(b.estimatedPickupAt || 0)));
             const historyOrders = computed(() => filteredOrders.value.filter(o => o.status === 'done' || o.status === 'archived').sort((a,b)=> (a.status===b.status ? (b.createdAt||0)-(a.createdAt||0) : (a.status==='done' ? -1 : 1))));
+            const visibleHistoryOrders = computed(() => { const list = historyOrders.value.slice(0, 50); const hl = historyOrders.value.find(o => o.key === highlightedOrderKey.value); if (hl && !list.includes(hl)) list.push(hl); return list; });
             const readyToPickupOrders = computed(() => filteredOrders.value.filter(o => o.status === 'done').sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)));
             const cancelledOrders = computed(() => filteredOrders.value.filter(o => o.status === 'cancelled').sort((a,b)=>(Number(b.cancelledAt || b.lastRefundCompletedAt || b.createdAt || 0) - Number(a.cancelledAt || a.lastRefundCompletedAt || a.createdAt || 0))));
             const refundOrders = computed(() => filteredOrders.value.filter(o => getRefundRecords(o).length > 0).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)));
@@ -2458,10 +2459,11 @@ const moveCategoryDown = (idx) => {
                 const today = `${new Date().getFullYear()}/${String(new Date().getMonth()+1).padStart(2,'0')}/${String(new Date().getDate()).padStart(2,'0')}`;
                 return allOrders.value.filter(order => !order.isAddon && order.dateString === today && ['pending', 'paid', 'cancel_requested'].includes(order.status)).length;
             });
+            let lastMarqueeCount = null;
             const updateMarqueeCount = () => {
-                const updates = {};
-                updates['marqueeData/count'] = waitingOrdersCount.value;
-                if (Object.keys(updates).length) update(dbRef(db), updates);
+                if (waitingOrdersCount.value === lastMarqueeCount) return;
+                lastMarqueeCount = waitingOrdersCount.value;
+                update(dbRef(db), { 'marqueeData/count': waitingOrdersCount.value });
             };
 
 const openImagePicker = (item) => { imagePickerTarget.value = item; showImagePicker.value = true; };
@@ -4942,7 +4944,7 @@ const toggleItemReady = (order, itemIndex) => changeItemServed(order, itemIndex,
 
             return { 
                 shopName, isLoggedIn, loginUser, loginPass, loginError, checkLogin, isLoggingIn, showLoginPassword, logout,
-                selectedDate, isToday, formattedDateString, pendingOrders, processingOrders, scheduledOrders, promoteScheduledOrder, historyOrders, cancelledOrders, refundOrders, markRefundGroupCompleted, getRefundRecords, getPendingRefundAmount, getOrderRefundTotal, getCompletedRefundTotal, openOrderAmountModal, showOrderAmountModal, selectedAmountOrder, getPendingRefundGroups, getRefundSourceMethod, refundMethodSelections, formatRecordTime, canCompleteOrder, areAllItemsReady, cancelSelection, openCancelSelector, adjustCancelQty, confirmItemCancellation, getAddonPayments, getBaseOrderAmount, getAddonOrderAmount, getMainOrderItems, changeItemServed, changeAddonItemServed, getServedItemQty, getRemainingItemQty, deleteAddonPaymentItem,
+                selectedDate, isToday, formattedDateString, pendingOrders, processingOrders, scheduledOrders, promoteScheduledOrder, historyOrders, visibleHistoryOrders, cancelledOrders, refundOrders, markRefundGroupCompleted, getRefundRecords, getPendingRefundAmount, getOrderRefundTotal, getCompletedRefundTotal, openOrderAmountModal, showOrderAmountModal, selectedAmountOrder, getPendingRefundGroups, getRefundSourceMethod, refundMethodSelections, formatRecordTime, canCompleteOrder, areAllItemsReady, cancelSelection, openCancelSelector, adjustCancelQty, confirmItemCancellation, getAddonPayments, getBaseOrderAmount, getAddonOrderAmount, getMainOrderItems, changeItemServed, changeAddonItemServed, getServedItemQty, getRemainingItemQty, deleteAddonPaymentItem,
                 dailyRevenue, hasCompletedFullCancellation, cashRevenue, linePayRevenue, completedOrdersCount, lowStockItems, showLowStockModal, restoreAutoDisabledStockItem, toggleMenuItemActive, getOrderItemStock, readyToPickupOrders, reportRefundRecords, salesReport, showReport, updateStatus, exportCombinedReport, monthlyArchives, downloadArchivedMonthReport, selectedReportMonth, reportMonthOptions, formatReportMonth, reportMonthSummary, reportMonthLoading, downloadSelectedMonthReport, archiveDownloadMonths, showArchiveDownloadModal, historyRefundSelection, openHistoryRefundSelector, adjustHistoryRefundQty, confirmHistoryItemRefund, getRefundedQty, cancelRequestedOrders, approveCancellation, rejectCancellation, archiveOrder, restoreCancelledOrder, undoCallOrder, discountTargetOrder, discountMode, discountInput, discountBaseTotal, discountPreviewAmount, openDiscountModal, applyDiscount, confirmDiscount,
                 shopIsOpen, toggleShopStatus, deleteOrder, voidHistoryOrder, deleteOrderItem, openPendingItemSelector, confirmPendingItemRemoval, toggleItemReady,
                 deleteAllOrdersByDate, isDeviceClockWrong, currentTab, frontTab, isDesktop, menuSettings, 
