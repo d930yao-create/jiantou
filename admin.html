@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v2.32 2026-12-18 修改：匯出 Excel 自動存 Google 雲端（MARKET_CONFIG.cloudBackupUrl/cloudBackupToken 設定時先上傳 Apps Script 入口，成功後可選同時下載到手機或只存雲端，失敗提醒並可直接下載；未設定維持直接下載）、匯出檔名加店名、匯出處理中防重複點擊 -->
 <!-- v2.31 2026-12-15 修改：搜尋視窗未輸入只顯示最近50筆、收款鎖改時間戳逾時1分鐘自動解鎖、斷線停用收款/叫號/確認取餐、分店網址小寫b自動當B店、再叫清客人確認取餐標示 -->
 <!-- v2.30 2026-12-13 修改：舊單折扣比例只用主單原額、復原只看本次整單取消退款、CDN 換回原來源、月存檔改 archiveIndex＋舊月按需抓取＋跨月退款副本 -->
 <!-- v2.25 2026-12-13 修改：退款/整單取消/復原/營收/月存檔算法修正；加點併單防呆；菜單編輯不被庫存更新洗掉 -->
@@ -47,6 +48,8 @@
         window.MARKET_CONFIG = {
             branchMode: true,
             shopName: "尖頭油飯", 
+            cloudBackupUrl: "https://script.google.com/macros/s/AKfycbw6D8VDtpRjb21RCj9Bldsm4MMjArY3Iu0F53swl_E-h1AGEPXS3GCMNk07WprJeO5oEA/exec",
+            cloudBackupToken: "9f19b7df1d39bb9cab9a10c43bc80d71",
             firebase: {
   apiKey: "AIzaSyCrXoKUHMvQ8LMr_YuaQYTWEdLfWFYeLYY",
   authDomain: "jiantou-000rlhad.firebaseapp.com",
@@ -1233,12 +1236,12 @@
                                 <p class="text-[10px] text-stone-400 leading-tight">{{ reportMonthSummary.totalOrders }} 筆訂單</p>
                             </template>
                         </div>
-                        <button @click="downloadSelectedMonthReport" :disabled="reportMonthLoading" class="flex-shrink-0 px-3 py-2 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-600 disabled:opacity-40">下載 Excel</button>
+                        <button @click="downloadSelectedMonthReport" :disabled="reportMonthLoading || isExporting" class="flex-shrink-0 px-3 py-2 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-600 disabled:opacity-40">下載 Excel</button>
                     </div>
                 </section>
 
                 <div class="pt-4 border-t border-stone-100 space-y-3">
-                    <button @click="exportCombinedReport" class="w-full py-3 bg-stone-100 text-stone-700 rounded-full font-bold text-xs transition-colors flex justify-center items-center gap-1 touch-manipulation">
+                    <button @click="exportCombinedReport" :disabled="isExporting" class="w-full py-3 disabled:opacity-40 bg-stone-100 text-stone-700 rounded-full font-bold text-xs transition-colors flex justify-center items-center gap-1 touch-manipulation">
                         <span class="material-icons-round text-sm">download</span> 匯出今日報表 Excel（共四頁）
                     </button>
                     <button @click="deleteAllOrdersByDate" class="w-full py-2.5 text-[10px] text-red-400 bg-transparent border border-red-100 rounded-full font-bold transition-colors touch-manipulation">
@@ -1331,10 +1334,29 @@
             <div class="p-4 space-y-2">
                 <div v-for="arc in archiveDownloadMonths" :key="arc.month" class="flex items-center justify-between rounded-lg border border-stone-100 bg-stone-50 p-3">
                     <div><p class="text-sm font-bold text-stone-700">{{ arc.month }}</p><p class="text-[11px] text-stone-400">{{ arc.orderCount }} 筆訂單</p></div>
-                    <button @click="downloadArchivedMonthReport(arc.month)" class="px-4 py-2 rounded-full bg-primary text-white text-xs font-bold">下載 Excel</button>
+                    <button @click="downloadArchivedMonthReport(arc.month)" :disabled="isExporting" class="px-4 py-2 disabled:opacity-40 rounded-full bg-primary text-white text-xs font-bold">下載 Excel</button>
                 </div>
                 <button @click="showArchiveDownloadModal=false" class="w-full py-2.5 rounded-full bg-stone-100 text-stone-600 text-sm font-bold">知道了</button>
                 <p class="text-[10px] text-stone-400 text-center">以後也可以在報表裡選月份再下載。</p>
+            </div>
+        </section>
+    </div>
+
+
+    <div v-if="isExporting || cloudExportChoice" class="fixed inset-0 bg-black/60 z-[110] flex items-end sm:items-center justify-center p-3">
+        <section class="w-full max-w-sm bg-white rounded-2xl shadow-2xl overflow-hidden">
+            <div v-if="isExporting && !cloudExportChoice" class="p-6 text-center">
+                <p class="font-bold text-stone-800">正在存到 Google 雲端…</p>
+                <p class="text-xs text-stone-400 mt-2">請不要關閉畫面，也不要重複按匯出。</p>
+            </div>
+            <div v-else-if="cloudExportChoice" class="p-5">
+                <h3 class="font-bold text-lg text-stone-800">{{ cloudExportChoice.status === 'success' ? '已存到 Google 雲端' : '雲端備份失敗' }}</h3>
+                <p class="text-sm text-stone-600 mt-2">{{ cloudExportChoice.status === 'success' ? '報表已自動備份到雲端。要同時下載一份到這支手機嗎？' : '報表沒有存進雲端，請檢查網路後再匯出一次，或先直接下載到手機。' }}</p>
+                <p class="text-[11px] text-stone-400 mt-2 break-all">{{ cloudExportChoice.fileName }}</p>
+                <div class="flex gap-2 mt-4">
+                    <button @click="resolveCloudExportChoice(true)" class="flex-1 py-2.5 rounded-full bg-primary text-white text-sm font-bold">{{ cloudExportChoice.status === 'success' ? '同時下載到手機' : '直接下載到手機' }}</button>
+                    <button @click="resolveCloudExportChoice(false)" class="flex-1 py-2.5 rounded-full bg-stone-100 text-stone-600 text-sm font-bold">{{ cloudExportChoice.status === 'success' ? '只存雲端就好' : '取消' }}</button>
+                </div>
             </div>
         </section>
     </div>
@@ -2901,10 +2923,18 @@ const salesReport = computed(() => {
                 XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(refundRows), '退款');
                 return wb;
             };
-            const downloadWorkbook = async (wb, fileName) => {
-                if (typeof XLSX === 'undefined') { alert('Excel 工具載入失敗，請檢查網路後再試一次。'); return false; }
-                const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-                const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const isExporting = ref(false);
+            const cloudExportChoice = ref(null);
+            let cloudExportChoiceResolver = null;
+            const resolveCloudExportChoice = (download) => {
+                cloudExportChoice.value = null;
+                if (cloudExportChoiceResolver) { const resolve = cloudExportChoiceResolver; cloudExportChoiceResolver = null; resolve(download); }
+            };
+            const askCloudExportChoice = (status, fileName) => new Promise(resolve => {
+                cloudExportChoiceResolver = resolve;
+                cloudExportChoice.value = { status, fileName };
+            });
+            const saveWorkbookLocally = async (blob, fileName) => {
                 const file = new File([blob], fileName, { type: blob.type });
                 if (navigator.canShare && navigator.canShare({ files: [file] })) {
                     try {
@@ -2924,6 +2954,45 @@ const salesReport = computed(() => {
                 link.click();
                 setTimeout(() => { document.body.removeChild(link); URL.revokeObjectURL(url); }, 300);
                 return true;
+            };
+            const uploadWorkbookToCloud = async (buffer, fileName) => {
+                const bytes = new Uint8Array(buffer);
+                let binary = '';
+                for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+                    binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + 0x8000));
+                }
+                const response = await fetch(window.MARKET_CONFIG.cloudBackupUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({ token: window.MARKET_CONFIG.cloudBackupToken || '', filename: fileName, base64: btoa(binary) }),
+                });
+                const result = (await response.text()).trim();
+                if (!response.ok || result !== 'ok') throw new Error('雲端備份回應異常');
+            };
+            const downloadWorkbook = async (wb, fileName) => {
+                if (isExporting.value) return false;
+                if (typeof XLSX === 'undefined') { alert('Excel 工具載入失敗，請檢查網路後再試一次。'); return false; }
+                const shopLabel = (branchMode ? `${shopName.value || window.MARKET_CONFIG.shopName || '尖頭'}${branchId}店` : (shopName.value || window.MARKET_CONFIG.shopName || 'bfst')).replace(/[\\/:*?"<>|\s]+/g, '');
+                const exportFileName = fileName.includes(shopLabel) ? fileName : fileName.replace(/^(市集銷售總表_)/, `$1${shopLabel}_`);
+                const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+                const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                if (!window.MARKET_CONFIG.cloudBackupUrl) return saveWorkbookLocally(blob, exportFileName);
+                isExporting.value = true;
+                try {
+                    await uploadWorkbookToCloud(buffer, exportFileName);
+                    const download = await askCloudExportChoice('success', exportFileName);
+                    if (download) await saveWorkbookLocally(blob, exportFileName);
+                    return true;
+                } catch (error) {
+                    console.error('雲端備份失敗：', error);
+                    const download = await askCloudExportChoice('failed', exportFileName);
+                    if (!download) return false;
+                    return saveWorkbookLocally(blob, exportFileName);
+                } finally {
+                    isExporting.value = false;
+                    cloudExportChoice.value = null;
+                    cloudExportChoiceResolver = null;
+                }
             };
             const aggregateSales = (orders) => {
                 const reportMap = {};
@@ -4952,7 +5021,7 @@ const toggleItemReady = (order, itemIndex) => changeItemServed(order, itemIndex,
             return { 
                 shopName, isLoggedIn, loginUser, loginPass, loginError, checkLogin, isLoggingIn, showLoginPassword, logout,
                 selectedDate, isToday, formattedDateString, pendingOrders, processingOrders, scheduledOrders, promoteScheduledOrder, historyOrders, visibleHistoryOrders, cancelledOrders, refundOrders, markRefundGroupCompleted, getRefundRecords, getPendingRefundAmount, getOrderRefundTotal, getCompletedRefundTotal, openOrderAmountModal, showOrderAmountModal, selectedAmountOrder, getPendingRefundGroups, getRefundSourceMethod, refundMethodSelections, formatRecordTime, canCompleteOrder, areAllItemsReady, cancelSelection, openCancelSelector, adjustCancelQty, confirmItemCancellation, getAddonPayments, getBaseOrderAmount, getAddonOrderAmount, getMainOrderItems, changeItemServed, changeAddonItemServed, getServedItemQty, getRemainingItemQty, deleteAddonPaymentItem,
-                dailyRevenue, hasCompletedFullCancellation, cashRevenue, linePayRevenue, completedOrdersCount, lowStockItems, showLowStockModal, restoreAutoDisabledStockItem, toggleMenuItemActive, getOrderItemStock, readyToPickupOrders, reportRefundRecords, salesReport, showReport, updateStatus, exportCombinedReport, monthlyArchives, downloadArchivedMonthReport, selectedReportMonth, reportMonthOptions, formatReportMonth, reportMonthSummary, reportMonthLoading, downloadSelectedMonthReport, archiveDownloadMonths, showArchiveDownloadModal, historyRefundSelection, openHistoryRefundSelector, adjustHistoryRefundQty, confirmHistoryItemRefund, getRefundedQty, cancelRequestedOrders, approveCancellation, rejectCancellation, archiveOrder, restoreCancelledOrder, undoCallOrder, discountTargetOrder, discountMode, discountInput, discountBaseTotal, discountPreviewAmount, openDiscountModal, applyDiscount, confirmDiscount,
+                dailyRevenue, hasCompletedFullCancellation, cashRevenue, linePayRevenue, completedOrdersCount, lowStockItems, showLowStockModal, restoreAutoDisabledStockItem, toggleMenuItemActive, getOrderItemStock, readyToPickupOrders, reportRefundRecords, salesReport, showReport, updateStatus, exportCombinedReport, monthlyArchives, downloadArchivedMonthReport, selectedReportMonth, reportMonthOptions, formatReportMonth, reportMonthSummary, reportMonthLoading, downloadSelectedMonthReport, archiveDownloadMonths, showArchiveDownloadModal, isExporting, cloudExportChoice, resolveCloudExportChoice, historyRefundSelection, openHistoryRefundSelector, adjustHistoryRefundQty, confirmHistoryItemRefund, getRefundedQty, cancelRequestedOrders, approveCancellation, rejectCancellation, archiveOrder, restoreCancelledOrder, undoCallOrder, discountTargetOrder, discountMode, discountInput, discountBaseTotal, discountPreviewAmount, openDiscountModal, applyDiscount, confirmDiscount,
                 shopIsOpen, toggleShopStatus, deleteOrder, voidHistoryOrder, deleteOrderItem, openPendingItemSelector, confirmPendingItemRemoval, toggleItemReady,
                 deleteAllOrdersByDate, isDeviceClockWrong, currentTab, frontTab, isDesktop, menuSettings, 
                 brandSettings, waitSettings, savedWaitMinutes, waitApplyScope, saveWaitSettings, waitSettingsSaveState, scheduledCapacitySettings, showBatchPickupModal, showScheduledOrdersModal, showScheduledSettingsModal, batchPickupMode, batchPickupMinutes, batchPickupTime, formatPickupTime, formatPickupTimeInput, scheduledTimeSlotOptions, scheduledTimeSelectOptions, getNextScheduledSlot, saveOrderPickupTime, lockOrderPickupTime, unlockOrderPickupTime, isPickupTimeLate, applyBatchPickupAdjustment, addonMergeOrder, addonMergeMethod, addonMergeParent, showAddonDelayPrompt, showAddonDelayPicker, addonDelaySelectedTime, addonDelaySuggestedTime, addonDelayMerging, openAddonMergePrompt, closeAddonMergePrompt, chooseAddonDelayNo, chooseAddonDelayYes, cancelAddonDelayPicker, confirmAddonDelayPicker,
