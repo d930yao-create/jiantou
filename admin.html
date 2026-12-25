@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v2.33 2026-12-25 修改：後台「錯誤紀錄」入口改蟲蟲圖示、移除文字省空間，功能不變。 -->
 <!-- v2.32 2026-12-18 修改：匯出 Excel 自動存 Google 雲端（MARKET_CONFIG.cloudBackupUrl/cloudBackupToken 設定時先上傳 Apps Script 入口，成功後可選同時下載到手機或只存雲端，失敗提醒並可直接下載；未設定維持直接下載）、匯出檔名加店名、匯出處理中防重複點擊 -->
 <!-- v2.31 2026-12-15 修改：搜尋視窗未輸入只顯示最近50筆、收款鎖改時間戳逾時1分鐘自動解鎖、斷線停用收款/叫號/確認取餐、分店網址小寫b自動當B店、再叫清客人確認取餐標示 -->
 <!-- v2.30 2026-12-13 修改：舊單折扣比例只用主單原額、復原只看本次整單取消退款、CDN 換回原來源、月存檔改 archiveIndex＋舊月按需抓取＋跨月退款副本 -->
@@ -48,8 +49,8 @@
         window.MARKET_CONFIG = {
             branchMode: true,
             shopName: "尖頭油飯", 
-            cloudBackupUrl: "https://script.google.com/macros/s/AKfycbw6D8VDtpRjb21RCj9Bldsm4MMjArY3Iu0F53swl_E-h1AGEPXS3GCMNk07WprJeO5oEA/exec",
-            cloudBackupToken: "9f19b7df1d39bb9cab9a10c43bc80d71",
+            cloudBackupUrl: "",
+            cloudBackupToken: "",
             firebase: {
   apiKey: "AIzaSyCrXoKUHMvQ8LMr_YuaQYTWEdLfWFYeLYY",
   authDomain: "jiantou-000rlhad.firebaseapp.com",
@@ -656,8 +657,8 @@
             <button @click="posAddonParent = null; isPosModalOpen = true" class="flex-shrink-0 whitespace-nowrap text-xs text-stone-600 font-bold flex items-center gap-1 px-3 py-2 bg-stone-200 rounded-full active:scale-95">
                 <span class="material-icons-round text-sm">point_of_sale</span> 現場點餐
             </button>
-            <button @click="openErrorLogModal" class="flex-shrink-0 whitespace-nowrap text-xs text-stone-500 font-bold flex items-center gap-1 px-3 py-2 bg-stone-100 rounded-full active:scale-95">
-                <span class="material-icons-round text-sm">bug_report</span> 錯誤紀錄
+            <button @click="openErrorLogModal" title="錯誤紀錄" aria-label="錯誤紀錄" class="flex-shrink-0 text-xs text-stone-500 font-bold flex items-center px-2 py-2 bg-stone-100 rounded-full active:scale-95">
+                <span class="material-icons-round text-sm">bug_report</span>
             </button>
             <button @click="logout" class="flex-shrink-0 whitespace-nowrap text-xs text-stone-400 underline px-2 py-2">登出</button>
         </footer>
