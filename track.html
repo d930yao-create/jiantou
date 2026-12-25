@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v1.10 2026-12-25 修改：取餐確認不擋 ownerUid、錯誤紀錄不分登入狀態 -->
+<!-- v1.9 2026-12-25 修改：確認登入身分有效，避免 PERMISSION_DENIED -->
 <!-- v1.8 2026-12-15 修改：分店網址小寫b自動當B店、本機追蹤單號依店別（Firebase專案＋分店）區隔避免兩家店串單 -->
 <!-- v1.7 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；按「我已取餐」先確認「確定已經拿到餐點了嗎？」 -->
 <html lang="zh-TW">
@@ -307,7 +309,7 @@
     import { createApp, ref, computed, onMounted, watch } from 'https://unpkg.com/vue@3.5.13/dist/vue.esm-browser.js';
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
     import { getDatabase, ref as rawDbRef, onValue, get, query, orderByChild, equalTo, update, push } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
-    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    import { getAuth, signInAnonymously, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 
     function applyBrandThemeColor(inputColor) {
         const hex = /^#[0-9a-fA-F]{6}$/.test(inputColor || '') ? inputColor : '#9E5A5A';
@@ -452,14 +454,31 @@
     window.addEventListener('error', (e) => reportPageError(e.message || (e.error && e.error.message), e.error && e.error.stack));
     window.addEventListener('unhandledrejection', (e) => reportPageError((e.reason && e.reason.message) || e.reason, e.reason && e.reason.stack));
 
-    const ensureCustomerAuth = () => new Promise((resolve, reject) => {
-        let unsubscribe = () => {};
-        unsubscribe = onAuthStateChanged(auth, async user => {
-            unsubscribe();
-            try { resolve(user || (await signInAnonymously(auth)).user); }
-            catch (error) { reject(error); }
-        }, error => { unsubscribe(); reject(error); });
-    });
+    let ensureCustomerAuthPromise = null;
+    const ensureCustomerAuth = () => {
+        if (ensureCustomerAuthPromise) return ensureCustomerAuthPromise;
+        ensureCustomerAuthPromise = (async () => {
+            const user = await new Promise((resolve, reject) => {
+                let unsubscribe = () => {};
+                unsubscribe = onAuthStateChanged(auth, currentUser => {
+                    unsubscribe();
+                    resolve(currentUser);
+                }, error => { unsubscribe(); reject(error); });
+            });
+            if (user) {
+                try {
+                    await user.getIdToken();
+                    return user;
+                } catch (tokenError) {
+                    const invalidTokenCodes = ['auth/user-token-expired', 'auth/invalid-user-token', 'auth/user-disabled', 'auth/user-not-found'];
+                    if (!invalidTokenCodes.includes(tokenError && tokenError.code)) throw tokenError;
+                    await signOut(auth).catch(() => {});
+                }
+            }
+            return (await signInAnonymously(auth)).user;
+        })();
+        return ensureCustomerAuthPromise.finally(() => { ensureCustomerAuthPromise = null; });
+    };
 
     const __shopKeySuffix = '_' + ((window.MARKET_CONFIG.firebase && window.MARKET_CONFIG.firebase.projectId) || 'shop') + (branchMode ? '_' + branchId : '');
     const STORAGE_NUMBER_KEY = 'market_pure_tracked_number' + __shopKeySuffix;

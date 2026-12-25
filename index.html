@@ -1,4 +1,7 @@
 <!DOCTYPE html>
+<!-- v1.15 2026-12-25 修改：取餐確認不擋 ownerUid、錯誤紀錄不分登入狀態、送單失敗進錯誤紀錄、取消加點先固定訂單 key -->
+<!-- v1.14 2026-12-25 修改：送單讀佇列前先確認身分、取消/加點取消/取餐確認寫入前確認身分，避免 PERMISSION_DENIED -->
+<!-- v1.13 2026-12-25 修改：送單前重新確認匿名登入身分，避免 PERMISSION_DENIED -->
 <!-- v1.12 2026-12-15 修改：分店網址小寫b自動當B店、本機訂單紀錄依店別（Firebase專案）區隔避免兩家店串單 -->
 <!-- v1.11 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；按「我已取餐」先確認「確定已經拿到餐點了嗎？」 -->
 <!-- v1.10 2026-12-12 修改：錯誤紀錄（頁面出錯自動記到 errorLogs，後台「錯誤紀錄」可查） -->
@@ -505,7 +508,7 @@
     import { createApp, ref, computed, onMounted, watch } from 'https://unpkg.com/vue@3.5.13/dist/vue.esm-browser.js';
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
     import { getDatabase, ref as rawDbRef, push, onValue, serverTimestamp, remove, get, set, update } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
-    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    import { getAuth, signInAnonymously, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 
     function applyBrandThemeColor(inputColor) {
         const hex = /^#[0-9a-fA-F]{6}$/.test(inputColor || '') ? inputColor : '#9E5A5A';
@@ -562,14 +565,31 @@
         window.crypto.getRandomValues(bytes);
         return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
     };
-    const ensureCustomerAuth = () => new Promise((resolve, reject) => {
-        let unsubscribe = () => {};
-        unsubscribe = onAuthStateChanged(auth, async user => {
-            unsubscribe();
-            try { resolve(user || (await signInAnonymously(auth)).user); }
-            catch (error) { reject(error); }
-        }, error => { unsubscribe(); reject(error); });
-    });
+    let ensureCustomerAuthPromise = null;
+    const ensureCustomerAuth = () => {
+        if (ensureCustomerAuthPromise) return ensureCustomerAuthPromise;
+        ensureCustomerAuthPromise = (async () => {
+            const user = await new Promise((resolve, reject) => {
+                let unsubscribe = () => {};
+                unsubscribe = onAuthStateChanged(auth, currentUser => {
+                    unsubscribe();
+                    resolve(currentUser);
+                }, error => { unsubscribe(); reject(error); });
+            });
+            if (user) {
+                try {
+                    await user.getIdToken();
+                    return user;
+                } catch (tokenError) {
+                    const invalidTokenCodes = ['auth/user-token-expired', 'auth/invalid-user-token', 'auth/user-disabled', 'auth/user-not-found'];
+                    if (!invalidTokenCodes.includes(tokenError && tokenError.code)) throw tokenError;
+                    await signOut(auth).catch(() => {});
+                }
+            }
+            return (await signInAnonymously(auth)).user;
+        })();
+        return ensureCustomerAuthPromise.finally(() => { ensureCustomerAuthPromise = null; });
+    };
     const branchMode = window.MARKET_CONFIG.branchMode === true;
     const branchId = branchMode ? ((new URLSearchParams(window.location.search).get('branch') || '').toUpperCase() === 'B' ? 'B' : 'A') : null;
     // 本機紀錄改依店別區隔：舊 key 有值、新 key 沒值時搬一次，避免客人正在等的單遺失
@@ -1102,13 +1122,25 @@
                 cart.value = {}; 
             };
 
-            const cancelAddon = () => {
+            const cancelAddon = async () => {
                 if(confirm('確定要取消這次的加點嗎？')) {
-                    if (myAddonOrder.value && myAddonOrder.value.key) {
-                        remove(dbRef(db, `orders/${myAddonOrder.value.key}`));
+                    const addonKey = myAddonOrder.value && myAddonOrder.value.key;
+                    const addonOwnerUid = myAddonOrder.value && myAddonOrder.value.ownerUid;
+                    try {
+                        if (addonKey) {
+                            customerUid.value = (await ensureCustomerAuth()).uid;
+                            if (addonOwnerUid && addonOwnerUid !== customerUid.value) {
+                                alert('這張加點單的身分已變更，無法在這支手機取消，請直接找店員處理。');
+                                return;
+                            }
+                            await remove(dbRef(db, `orders/${addonKey}`));
+                        }
+                        myAddonOrder.value = null;
+                        localStorage.removeItem(storageKey('market_addon_key'));
+                    } catch (error) {
+                        console.error('取消加點單失敗：', error);
+                        alert('取消加點失敗，加點單還在。請確認網路後再試一次，或直接找店員處理。');
                     }
-                    myAddonOrder.value = null;
-                    localStorage.removeItem(storageKey('market_addon_key'));
                 }
             };
 
@@ -1124,7 +1156,20 @@
                         alert('為了方便取餐，請輸入手機「末三碼」（3 位數字）喔！');
                         return;
                     }
-                    isSubmitting.value = true;
+                }
+                isSubmitting.value = true;
+                // 讀取餐號碼與寫訂單前，先確認是匿名登入身分，避免舊 uid／非匿名身分被 Rules 拒絕
+                try {
+                    customerUid.value = (await ensureCustomerAuth()).uid;
+                } catch (authError) {
+                    console.error('顧客匿名登入失敗：', authError);
+                    isSubmitting.value = false;
+                    alert('網路連不上，訂單還沒送出，選好的餐點都還在。請確認網路後再試一次。');
+                    return;
+                }
+
+                if (!isAppending.value) {
+                    const suffixStr = String(phoneSuffix.value || '').replace(/\D/g, '');
 
                     const todayStr = getTaipeiDateTimeParts().dateString;
                     let snapshot;
@@ -1209,6 +1254,7 @@
                         await set(newRef, addonData);
                     } catch (error) {
                         console.error('加點訂單寫入 Firebase 失敗：', error);
+                        reportPageError('加點訂單寫入失敗：' + (error?.message || error), error?.stack);
                         isSubmitting.value = false;
                         alert('加點單送出失敗，資料尚未成功存入，購物車已保留。請確認網路後再試一次。\n錯誤：' + (error?.message || error));
                         return;
@@ -1257,6 +1303,7 @@
                     await set(newRef, newOrderData);
                 } catch (error) {
                     console.error('訂單寫入 Firebase 失敗：', error);
+                    reportPageError('訂單寫入失敗：' + (error?.message || error), error?.stack);
                     isSubmitting.value = false;
                     alert('訂單送出失敗，資料尚未成功存入，購物車已保留。請確認網路或聯絡店家。\n錯誤：' + (error?.message || error));
                     return;
@@ -1285,10 +1332,12 @@
                 // 客人自己確認已取餐：後台會自動變已取餐；更新失敗也不擋客人回首頁，店員仍可手動確認
                 try {
                     if (myOrder.value?.key && myOrder.value.status === 'done') {
+                        const orderKey = myOrder.value.key;
+                        customerUid.value = (await ensureCustomerAuth()).uid;
                         await update(dbRef(db), {
-                            [`orders/${myOrder.value.key}/status`]: 'archived',
-                            [`orders/${myOrder.value.key}/archivedAt`]: Date.now(),
-                            [`orders/${myOrder.value.key}/archivedBy`]: 'customer'
+                            [`orders/${orderKey}/status`]: 'archived',
+                            [`orders/${orderKey}/archivedAt`]: Date.now(),
+                            [`orders/${orderKey}/archivedBy`]: 'customer'
                         });
                     }
                 } catch (error) { console.warn('客人確認取餐更新失敗，改由店員手動確認：', error); }
@@ -1343,8 +1392,15 @@
                 if (myOrderFromNumberTracking.value || !myOrder.value?.key || myOrder.value.status !== 'pending') return;
                 if (confirm('確定要取消這張還沒付款的訂單嗎？取消後這張單就不見了。')) {
                     suppressOrderGoneNotice = true;
+                    const orderKey = myOrder.value.key;
+                    const orderOwnerUid = myOrder.value.ownerUid;
                     try {
-                        await remove(dbRef(db, `orders/${myOrder.value.key}`));
+                        customerUid.value = (await ensureCustomerAuth()).uid;
+                        if (orderOwnerUid && orderOwnerUid !== customerUid.value) {
+                            alert('這張訂單的身分已變更，無法在這支手機取消，請直接找店員處理。');
+                            return;
+                        }
+                        await remove(dbRef(db, `orders/${orderKey}`));
                         myOrder.value = null;
                         localStorage.removeItem(storageKey('market_order_key'));
                         hasEnteredShop.value = false;
@@ -1359,11 +1415,18 @@
             const requestCancellation = async () => {
                 if (myOrderFromNumberTracking.value || !myOrder.value?.key || myOrder.value.status !== 'paid') return;
                 if (confirm('確定要申請取消嗎？送出後要等店員確認，不是馬上取消喔。')) {
+                    const orderKey = myOrder.value.key;
+                    const orderOwnerUid = myOrder.value.ownerUid;
                     try {
+                        customerUid.value = (await ensureCustomerAuth()).uid;
+                        if (orderOwnerUid && orderOwnerUid !== customerUid.value) {
+                            alert('這張訂單的身分已變更，無法在這支手機申請取消，請直接找店員處理。');
+                            return;
+                        }
                         const requestedAt = Date.now();
                         await update(dbRef(db), {
-                            [`orders/${myOrder.value.key}/status`]: 'cancel_requested',
-                            [`orders/${myOrder.value.key}/cancellationRequestedAt`]: requestedAt
+                            [`orders/${orderKey}/status`]: 'cancel_requested',
+                            [`orders/${orderKey}/cancellationRequestedAt`]: requestedAt
                         });
                     } catch (error) {
                         alert('取消申請沒送成功，請重新確認訂單狀態。');
