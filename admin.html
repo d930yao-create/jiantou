@@ -1,4 +1,7 @@
 <!DOCTYPE html>
+<!-- v2.37 2026-12-27 修改：診斷摘要自動記錄到錯誤紀錄（卡超過2秒或每10分鐘，只記數字、節流防洗版）。 -->
+<!-- v2.36 2026-12-27 修改：出餐準備總覽手機全寬、餐點名稱完整換行、關閉按鈕放大並加底部關閉鈕，桌機維持原寬。 -->
+<!-- v2.35 2026-12-27 修改：診斷資訊移入蟲蟲圖示錯誤紀錄彈窗，主畫面移除診斷黑條，功能不變。 -->
 <!-- v2.34 2026-12-26 修改：加入暫時性診斷列（連線、訂單數、載入狀態、畫面更新耗時、卡住次數、錯誤訊息），搜尋 DIAG 可移除；頂部取消顯示營業額金額，點「今日營收」照舊開銷售報表，報表內容不變；診斷列加最長卡住秒數（計次門檻維持 0.3 秒） -->
 <!-- v2.33 2026-12-25 修改：後台「錯誤紀錄」入口改蟲蟲圖示、移除文字省空間，功能不變。 -->
 <!-- v2.32 2026-12-18 修改：匯出 Excel 自動存 Google 雲端（MARKET_CONFIG.cloudBackupUrl/cloudBackupToken 設定時先上傳 Apps Script 入口，成功後可選同時下載到手機或只存雲端，失敗提醒並可直接下載；未設定維持直接下載）、匯出檔名加店名、匯出處理中防重複點擊 -->
@@ -164,7 +167,6 @@
             <button @click="currentTab='history'" class="flex-shrink-0 px-3 py-2 rounded-full text-sm font-bold transition-colors" :class="currentTab==='history' ? 'bg-white shadow text-stone-800' : 'text-stone-400'">已出餐 ({{ historyOrders.length }})</button>
         </nav>
 
-        <diag-panel></diag-panel>
 
         <main class="flex-1 overflow-hidden relative flex flex-col lg:flex-row p-2 gap-2 min-h-0">
             <section v-show="currentTab === 'pending' || isDesktop" class="flex-1 min-w-[220px] bg-white rounded-xl shadow-sm flex flex-col border-t-4 border-gray-400 overflow-hidden min-h-0 lg:flex">
@@ -403,11 +405,11 @@
                     </article>
                 </div>
 
-                <div class="absolute top-10 bottom-0 right-0 w-[60%] lg:w-[240px] bg-stone-50 border-l border-stone-200 shadow-2xl transition-transform duration-300 flex flex-col z-20"
+                <div class="absolute top-10 bottom-0 right-0 w-full lg:w-[240px] bg-stone-50 border-l border-stone-200 shadow-2xl transition-transform duration-300 flex flex-col z-20"
                      :class="showPrepStats ? 'translate-x-0' : 'translate-x-full'">
                     <div class="p-3 bg-stone-200 flex justify-between items-center flex-shrink-0 border-b border-stone-300">
                         <span class="text-xs font-bold text-stone-700 flex items-center gap-1"><span class="material-icons-round text-[14px] text-stone-500">list_alt</span> 出餐準備總覽</span>
-                        <button @click="showPrepStats = false" class="text-stone-400 bg-stone-100 rounded-full w-5 h-5 flex items-center justify-center shadow-sm"><span class="material-icons-round text-xs">close</span></button>
+                        <button @click="showPrepStats = false" aria-label="關閉出餐準備總覽" class="text-stone-600 bg-white rounded-full w-11 h-11 flex items-center justify-center shadow-sm active:scale-95"><span class="material-icons-round text-2xl">close</span></button>
                     </div>
                     <div class="p-2 border-b border-stone-200 bg-white"><label class="block text-[10px] font-bold text-stone-500 mb-1">統計取餐時間截至</label><input type="text" inputmode="numeric" maxlength="5" placeholder="23:59" v-model="prepOverviewCutoff" class="w-full border border-stone-200 bg-stone-50 rounded-lg px-2 py-1.5 text-xs text-center"><p class="text-[9px] text-stone-400 mt-1">合計一般製作中與預定單待製作的未出餐份數</p></div>
                     <div class="flex-1 overflow-y-auto p-2 space-y-2 nav-scrollbar">
@@ -427,7 +429,7 @@
                                           :class="expandedPrepItems[stat.statKey] ? 'rotate-180 text-primary' : ''">expand_more</span>
                                     <span v-else class="w-[14px]"></span>
                                     
-                                    <span class="text-sm font-bold text-stone-700 truncate">{{ stat.baseName }}</span>
+                                    <span class="text-sm font-bold text-stone-700 break-words leading-snug">{{ stat.baseName }}</span>
                                 </div>
                                 <div class="text-right flex-shrink-0"><span class="text-sm font-bold text-white bg-primary w-7 h-7 flex items-center justify-center rounded-full shadow-sm">{{ stat.totalQty }}</span><span class="block text-[9px] text-stone-400 mt-0.5">一般 {{ stat.immediateQty }}／預定 {{ stat.scheduledQty }}</span></div>
                             </div>
@@ -441,6 +443,7 @@
                         </div>
 
                     </div>
+                    <div class="p-3 border-t border-stone-200 bg-white flex-shrink-0 lg:hidden"><button @click="showPrepStats = false" class="w-full py-3 rounded-full bg-stone-800 text-white text-sm font-bold active:scale-95">關閉</button></div>
                 </div>
             </section>
 
@@ -1463,6 +1466,7 @@
                 <button @click="showErrorLogModal=false" class="text-stone-300 transition-colors"><span class="material-icons-round">close</span></button>
             </header>
             <p class="text-[11px] text-stone-400 px-4 pt-3">系統出錯時會自動記在這裡（最近 20 筆）。有問題時把畫面截圖傳給維護人員，就能查原因。</p>
+            <div class="px-3 pt-3"><diag-panel></diag-panel></div>
             <div class="flex-1 overflow-y-auto p-3 space-y-2">
                 <article v-for="log in errorLogList" :key="log.key" class="p-3 bg-white rounded-xl border border-stone-200 shadow-sm">
                     <div class="flex justify-between items-center gap-2 mb-1">
@@ -1702,8 +1706,8 @@
     const diag = window.Vue.reactive({ connected: null, status: '載入中', total: null, shown: null, date: '', lastMs: null, maxMs: 0, freezes: 0, maxFreezeMs: 0, errors: [] });
     const DiagPanel = {
         data: () => ({ d: diag, open: false }),
-        template: `<div class="flex-shrink-0 bg-stone-800 text-white text-xs">
-            <button type="button" @click="open = !open" class="w-full min-h-[44px] px-3 text-left">
+        template: `<div class="bg-stone-100 text-stone-700 text-xs rounded-xl">
+            <button type="button" @click="open = !open" class="w-full min-h-[44px] px-3 py-2 text-left leading-relaxed">
                 診斷：{{ d.connected ? '已連線' : '未連線' }}・{{ d.status }}・全部 {{ d.total ?? '-' }}・當日 {{ d.shown ?? '-' }}・更新 {{ d.lastMs ?? '-' }} 毫秒・最長卡 {{ (d.maxFreezeMs / 1000).toFixed(1) }} 秒・錯誤 {{ d.errors.length }}　{{ open ? '▲' : '▼' }}
             </button>
             <div v-if="open" class="px-3 pb-3 space-y-1 max-h-40 overflow-y-auto">
@@ -1716,10 +1720,23 @@
     };
     let diagLastTick = performance.now();
     document.addEventListener('visibilitychange', () => { diagLastTick = performance.now(); });
+    let diagLastRecordAt = Date.now();
+    const recordDiagSummary = (reason) => {
+        const now = Date.now();
+        if (diag.total === null || now - diagLastRecordAt < 60000) return;
+        diagLastRecordAt = now;
+        const msg = `診斷摘要（${reason}）：全部 ${diag.total}・當日 ${diag.shown ?? '-'}・最長卡 ${(diag.maxFreezeMs / 1000).toFixed(1)} 秒・卡住 ${diag.freezes} 次・更新 ${diag.lastMs ?? '-'} 毫秒・最慢更新 ${diag.maxMs} 毫秒・錯誤 ${diag.errors.length}`;
+        try { push(dbRef(db, 'errorLogs'), { page: 'admin', message: msg, stack: '', url: String(window.location.href).slice(0, 500), userAgent: String(navigator.userAgent || '').slice(0, 300), createdAt: now }).catch(() => {}); } catch (e) {}
+        diag.freezes = 0; diag.maxFreezeMs = 0; diag.maxMs = 0;
+    };
     setInterval(() => {
         const t = performance.now();
-        if (!document.hidden && t - diagLastTick > 800) { diag.freezes++; diag.maxFreezeMs = Math.max(diag.maxFreezeMs, t - diagLastTick - 500); }
+        if (!document.hidden && t - diagLastTick > 800) {
+            diag.freezes++; diag.maxFreezeMs = Math.max(diag.maxFreezeMs, t - diagLastTick - 500);
+            if (diag.maxFreezeMs > 2000) recordDiagSummary('卡超過2秒');
+        }
         diagLastTick = t;
+        if (Date.now() - diagLastRecordAt >= 600000) recordDiagSummary('每10分鐘');
     }, 500);
 
     const __errorLogSeen = {};
