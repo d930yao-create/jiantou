@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v2.38 2026-12-27 修改：出餐準備總覽關閉改「關閉」文字正常大小，移除底部全寬關閉鈕，其餘不變。 -->
 <!-- v2.37 2026-12-27 修改：診斷摘要自動記錄到錯誤紀錄（卡超過2秒或每10分鐘，只記數字、節流防洗版）。 -->
 <!-- v2.36 2026-12-27 修改：出餐準備總覽手機全寬、餐點名稱完整換行、關閉按鈕放大並加底部關閉鈕，桌機維持原寬。 -->
 <!-- v2.35 2026-12-27 修改：診斷資訊移入蟲蟲圖示錯誤紀錄彈窗，主畫面移除診斷黑條，功能不變。 -->
@@ -409,7 +410,7 @@
                      :class="showPrepStats ? 'translate-x-0' : 'translate-x-full'">
                     <div class="p-3 bg-stone-200 flex justify-between items-center flex-shrink-0 border-b border-stone-300">
                         <span class="text-xs font-bold text-stone-700 flex items-center gap-1"><span class="material-icons-round text-[14px] text-stone-500">list_alt</span> 出餐準備總覽</span>
-                        <button @click="showPrepStats = false" aria-label="關閉出餐準備總覽" class="text-stone-600 bg-white rounded-full w-11 h-11 flex items-center justify-center shadow-sm active:scale-95"><span class="material-icons-round text-2xl">close</span></button>
+                        <button @click="showPrepStats = false" class="text-xs font-bold text-stone-600 bg-white rounded-full px-3 py-2 shadow-sm active:scale-95">關閉</button>
                     </div>
                     <div class="p-2 border-b border-stone-200 bg-white"><label class="block text-[10px] font-bold text-stone-500 mb-1">統計取餐時間截至</label><input type="text" inputmode="numeric" maxlength="5" placeholder="23:59" v-model="prepOverviewCutoff" class="w-full border border-stone-200 bg-stone-50 rounded-lg px-2 py-1.5 text-xs text-center"><p class="text-[9px] text-stone-400 mt-1">合計一般製作中與預定單待製作的未出餐份數</p></div>
                     <div class="flex-1 overflow-y-auto p-2 space-y-2 nav-scrollbar">
@@ -443,7 +444,6 @@
                         </div>
 
                     </div>
-                    <div class="p-3 border-t border-stone-200 bg-white flex-shrink-0 lg:hidden"><button @click="showPrepStats = false" class="w-full py-3 rounded-full bg-stone-800 text-white text-sm font-bold active:scale-95">關閉</button></div>
                 </div>
             </section>
 
