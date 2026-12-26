@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v2.34 2026-12-26 修改：加入暫時性診斷列（連線、訂單數、載入狀態、畫面更新耗時、卡住次數、錯誤訊息），搜尋 DIAG 可移除；頂部取消顯示營業額金額，點「今日營收」照舊開銷售報表，報表內容不變；診斷列加最長卡住秒數（計次門檻維持 0.3 秒） -->
 <!-- v2.33 2026-12-25 修改：後台「錯誤紀錄」入口改蟲蟲圖示、移除文字省空間，功能不變。 -->
 <!-- v2.32 2026-12-18 修改：匯出 Excel 自動存 Google 雲端（MARKET_CONFIG.cloudBackupUrl/cloudBackupToken 設定時先上傳 Apps Script 入口，成功後可選同時下載到手機或只存雲端，失敗提醒並可直接下載；未設定維持直接下載）、匯出檔名加店名、匯出處理中防重複點擊 -->
 <!-- v2.31 2026-12-15 修改：搜尋視窗未輸入只顯示最近50筆、收款鎖改時間戳逾時1分鐘自動解鎖、斷線停用收款/叫號/確認取餐、分店網址小寫b自動當B店、再叫清客人確認取餐標示 -->
@@ -151,7 +152,7 @@
                 <span class="material-icons-round text-sm">inventory_2</span>低庫存 {{ lowStockItems.length }}
             </button>
             <button @click="showReport=true" class="flex items-center gap-2 ml-auto min-w-0 rounded-full px-2 py-1 active:bg-stone-100" title="營收報表">
-                <span class="text-right leading-tight"><span class="block text-[10px] text-stone-400">{{ isToday ? '今日營收' : '歷史營收' }}</span><span class="block text-lg sm:text-xl font-bold text-primary tabular-nums">${{ dailyRevenue }}</span></span>
+                <span class="text-right leading-tight"><span class="block text-[10px] text-stone-400">{{ isToday ? '今日營收' : '歷史營收' }}</span></span>
                 <span class="material-icons-round text-stone-400 text-lg">bar_chart</span>
             </button>
         </header>
@@ -162,6 +163,8 @@
             <button @click="currentTab='processing'" class="flex-shrink-0 px-3 py-2 rounded-full text-sm font-bold transition-colors" :class="currentTab==='processing' ? 'bg-white shadow text-stone-800' : 'text-stone-400'">製作中 ({{ processingOrders.length }})</button>
             <button @click="currentTab='history'" class="flex-shrink-0 px-3 py-2 rounded-full text-sm font-bold transition-colors" :class="currentTab==='history' ? 'bg-white shadow text-stone-800' : 'text-stone-400'">已出餐 ({{ historyOrders.length }})</button>
         </nav>
+
+        <diag-panel></diag-panel>
 
         <main class="flex-1 overflow-hidden relative flex flex-col lg:flex-row p-2 gap-2 min-h-0">
             <section v-show="currentTab === 'pending' || isDesktop" class="flex-1 min-w-[220px] bg-white rounded-xl shadow-sm flex flex-col border-t-4 border-gray-400 overflow-hidden min-h-0 lg:flex">
@@ -1695,6 +1698,30 @@
         } catch (e) { /* 靜默，不影響操作 */ }
     };
 
+    // DIAG 暫時性診斷資料（獨立小元件顯示，數字變動不會重畫訂單卡片）
+    const diag = window.Vue.reactive({ connected: null, status: '載入中', total: null, shown: null, date: '', lastMs: null, maxMs: 0, freezes: 0, maxFreezeMs: 0, errors: [] });
+    const DiagPanel = {
+        data: () => ({ d: diag, open: false }),
+        template: `<div class="flex-shrink-0 bg-stone-800 text-white text-xs">
+            <button type="button" @click="open = !open" class="w-full min-h-[44px] px-3 text-left">
+                診斷：{{ d.connected ? '已連線' : '未連線' }}・{{ d.status }}・全部 {{ d.total ?? '-' }}・當日 {{ d.shown ?? '-' }}・更新 {{ d.lastMs ?? '-' }} 毫秒・最長卡 {{ (d.maxFreezeMs / 1000).toFixed(1) }} 秒・錯誤 {{ d.errors.length }}　{{ open ? '▲' : '▼' }}
+            </button>
+            <div v-if="open" class="px-3 pb-3 space-y-1 max-h-40 overflow-y-auto">
+                <div>查看日期：{{ d.date || '-' }}</div>
+                <div>最慢一次更新：{{ d.maxMs }} 毫秒</div>
+                <div>畫面卡住超過 0.3 秒：{{ d.freezes }} 次・最長一次約 {{ (d.maxFreezeMs / 1000).toFixed(1) }} 秒</div>
+                <div v-for="(e, i) in d.errors" :key="i" class="text-amber-300 break-all">{{ e }}</div>
+            </div>
+        </div>`
+    };
+    let diagLastTick = performance.now();
+    document.addEventListener('visibilitychange', () => { diagLastTick = performance.now(); });
+    setInterval(() => {
+        const t = performance.now();
+        if (!document.hidden && t - diagLastTick > 800) { diag.freezes++; diag.maxFreezeMs = Math.max(diag.maxFreezeMs, t - diagLastTick - 500); }
+        diagLastTick = t;
+    }, 500);
+
     const __errorLogSeen = {};
     const reportPageError = (message, stack) => {
         try {
@@ -1702,6 +1729,7 @@
             const now = Date.now();
             if (__errorLogSeen[msg] && now - __errorLogSeen[msg] < 60000) return; // 同一錯誤 60 秒內只記一次，防洗版
             __errorLogSeen[msg] = now;
+            diag.errors = [new Date(now).toLocaleTimeString('zh-TW') + ' ' + msg, ...diag.errors].slice(0, 5); // DIAG
             push(dbRef(db, 'errorLogs'), {
                 page: 'admin',
                 message: msg,
@@ -1723,7 +1751,7 @@
         return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
     };
 
-    createApp({
+    const vueApp = createApp({
         setup() {
  
 const isConnected = ref(true);
@@ -2059,7 +2087,7 @@ const moveCategoryDown = (idx) => {
             };
 
             onMounted(() => {
-                onValue(dbRef(db, '.info/connected'), (snap) => { isConnected.value = snap.val() === true; });
+                onValue(dbRef(db, '.info/connected'), (snap) => { isConnected.value = snap.val() === true; diag.connected = isConnected.value; });
                 onValue(dbRef(db, '.info/serverTimeOffset'), (snap) => { isDeviceClockWrong.value = Math.abs(Number(snap.val()) || 0) > 120000; });
                 window.addEventListener('resize', () => { isDesktop.value = window.innerWidth >= 1024; });
                 // 回到頁面：日期不是今天就跳回今天（隔夜舊分頁不殘留舊日期），並重新篩選訂單（監聽本來即時同步，確保畫面是最新）
@@ -2129,6 +2157,8 @@ const moveCategoryDown = (idx) => {
                         let publicProjectionSyncQueue = Promise.resolve();
                         onValue(dbRef(db, 'orders'), (snapshot) => {
                             const data = snapshot.val() || {};
+                            const diagStart = document.hidden ? null : performance.now(); // DIAG
+                            diag.total = Object.keys(data).length;
                             allOrders.value = [];
                             const nextPublicQueue = {};
                             const nextPublicTracking = {};
@@ -2243,6 +2273,15 @@ const moveCategoryDown = (idx) => {
                             checkDueScheduledOrders();
                             isOrdersLoaded.value = true;
                             checkMonthlyArchive();
+                            diag.status = '已載入';
+                            if (diagStart !== null) nextTick(() => requestAnimationFrame(() => setTimeout(() => {
+                                if (document.hidden) return;
+                                diag.lastMs = Math.round(performance.now() - diagStart);
+                                diag.maxMs = Math.max(diag.maxMs, diag.lastMs);
+                            })));
+                        }, (error) => { // DIAG
+                            diag.status = '訂單讀取失敗';
+                            reportPageError('訂單讀取失敗：' + (error?.message || error), error?.stack);
                         });
                         
                         onValue(dbRef(db, 'sharedImageLibrary'), s => {
@@ -3620,7 +3659,7 @@ const salesReport = computed(() => {
 
             const updateOrderNote = (order, value) => { update(dbRef(db), { [`orders/${order.key}/note`]: String(value || '') }); };
             const toggleShopStatus = () => { set(dbRef(db, 'shopStatus'), !shopIsOpen.value); };
-            const filterOrdersByDate = () => { filteredOrders.value = allOrders.value.filter(order => order.dateString === selectedDate.value.replace(/-/g, '/')); };
+            const filterOrdersByDate = () => { filteredOrders.value = allOrders.value.filter(order => order.dateString === selectedDate.value.replace(/-/g, '/')); diag.shown = filteredOrders.value.length; diag.date = selectedDate.value; };
 
             const addCategory = () => {
                 if (newCategory.value.trim() && !menuCategories.value.includes(newCategory.value.trim())) {
@@ -5039,7 +5078,13 @@ const toggleItemReady = (order, itemIndex) => changeItemServed(order, itemIndex,
                 activeCategoryTab, isMenuNoticeOpen, checkoutSettings, checkoutGroups, sharedImageLibrary, showImagePicker, imagePickerTarget, newLibraryImage, imageLibraryMessage, openImagePicker, closeImagePicker, selectLibraryImage, addLibraryImage, uploadLibraryImage, copyImageUrl, deleteLibraryImage, addCheckoutGroup, removeCheckoutGroup, addCheckoutGroupOption, removeCheckoutGroupOption, activeCheckoutOptions, checkoutOptionGroups, posSelectedCheckoutOptions, togglePosCheckoutOption, posFinalTotal, isPosCheckoutOptionsOpen, isPosModalOpen, isPosCheckoutView, posAddonParent, openPosAddon, isConnected,
             };
         }
-    }).mount('#app');
+    });
+    vueApp.component('diag-panel', DiagPanel); // DIAG
+    vueApp.config.errorHandler = (error, vm, info) => { // DIAG
+        console.error(error);
+        reportPageError('畫面錯誤（' + info + '）：' + (error?.message || error), error?.stack);
+    };
+    vueApp.mount('#app');
 
 </script>
 </body>
