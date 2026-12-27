@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v2.42 2026-12-27 修改：單品取消存復原資料、退款完成前可復原這一項、逐項全空不再誤判整單復原。 -->
 <!-- v2.41 2026-12-27 修改：拿掉訂單卡上方「已整單取消」小標籤，保留下方灰條與復原鈕。 -->
 <!-- v2.40 2026-12-27 修改：預定單轉入假失敗先確認狀態、時間欄位自動插入冒號、診斷只記卡超過2秒。 -->
 <!-- v2.39 2026-12-27 修改：現場點餐改長條列簡單版、分類標籤列、無圖片、售完直接隱藏。 -->
@@ -298,8 +299,9 @@
                                 <button @click.stop="openOrderAmountModal(order)" class="ml-auto flex-shrink-0 px-2 py-1.5 rounded-full border text-sm font-bold active:bg-red-50" :class="getPendingRefundAmount(order) > 0 ? 'bg-red-50 border-red-300 text-red-600' : (getOrderRefundTotal(order) > 0 ? 'bg-amber-50 border-amber-300 text-amber-700' : 'bg-white border-red-100 text-primary')" title="點一下看明細／金額"><span v-if="getPendingRefundAmount(order) > 0" class="text-[10px] font-bold mr-1 whitespace-nowrap">待退 ${{ getPendingRefundAmount(order).toLocaleString('zh-TW') }}<span class="text-stone-400 font-normal">／</span></span>${{ Number(order.originalTotal ?? order.total ?? 0).toLocaleString('zh-TW') }}</button>
                             </div>
                             <div v-if="order.cancelAllRequested" class="mb-2 p-2 rounded-lg bg-stone-100 border border-stone-200 text-[11px] text-stone-600 font-bold">
-                                已整張單取消，退款完成前暫停出餐。
-                                <button v-if="!hasCompletedFullCancellation(order)" @click.stop="restoreCancelledOrder(order)" class="ml-2 px-2.5 py-1 rounded-full bg-white border border-emerald-300 text-emerald-700 text-[11px] font-bold">按錯了，復原取消</button>
+                                <span v-if="hasPendingFullCancellation(order)">已整張單取消，退款完成前暫停出餐。</span><span v-else>餐點已全部取消，待退款。</span>
+                                <button v-if="hasPendingFullCancellation(order) && !hasCompletedFullCancellation(order)" @click.stop="restoreCancelledOrder(order)" class="ml-2 px-2.5 py-1 rounded-full bg-white border border-emerald-300 text-emerald-700 text-[11px] font-bold">按錯了，復原取消</button>
+                                <button v-for="record in restorableItemRecords(order)" :key="'restore-'+record.id" @click.stop="restoreCancelledItem(order, record)" class="ml-2 mt-1 px-2.5 py-1 rounded-full bg-white border border-emerald-300 text-emerald-700 text-[11px] font-bold">復原 {{ (record.items || []).map(i => i.name + ' ×' + i.qty).join('、') }}</button>
                             </div>
                             <div v-if="order.status === 'cancel_requested'" class="mb-2 p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-bold">
                                 顧客已提出取消申請，請先確認取消或不取消，再繼續製作。
@@ -1437,6 +1439,7 @@
                             <div class="flex justify-between gap-2"><b class="text-xs text-stone-700">{{ (record.items || []).map(item => item.name + ' ×' + item.qty).join('、') || record.label || '退款項目' }}</b><b class="text-sm text-orange-700">${{ Number(record.amount || 0).toLocaleString('zh-TW') }}</b></div>
                             <p class="text-[10px] text-stone-500 mt-1">{{ formatRecordTime(record.createdAt) }}・{{ record.method || record.sourcePaymentMethod || selectedAmountOrder.paymentMethod || '未記錄' }}</p>
                             <p class="text-[10px] font-bold mt-1" :class="record.status === 'completed' ? 'text-emerald-700' : 'text-orange-700'">{{ record.status === 'completed' ? '已完成退款' : '待退款' }}<span v-if="record.completedAt">・{{ formatRecordTime(record.completedAt) }}</span></p>
+                            <button v-if="record.status !== 'completed' && record.restoreSnapshot?.item" @click="restoreCancelledItem(selectedAmountOrder, record)" class="mt-2 px-3 py-1.5 rounded-full bg-white border border-emerald-300 text-emerald-700 text-[11px] font-bold">按錯了，復原這一項</button>
                         </div>
                     </div>
                     <p v-else class="text-xs text-stone-400 text-center py-5 bg-stone-50 rounded-lg">目前沒有退款紀錄</p>
@@ -3830,6 +3833,63 @@ const removeMenuItem = (item) => {
             const getOrderRefundTotal = (order) => getRefundRecords(order).reduce((sum, record) => sum + (Number(record.amount) || 0), 0);
             const getCompletedRefundTotal = (order) => getRefundRecords(order).filter(record => record.status === 'completed').reduce((sum, record) => sum + (Number(record.amount) || 0), 0);
             const hasCompletedFullCancellation = (order) => getRefundRecords(order).some(record => record.fullCancellation && record.status === 'completed');
+            const hasPendingFullCancellation = (order) => getRefundRecords(order).some(record => record.fullCancellation && record.status !== 'completed');
+            const restorableItemRecords = (order) => getRefundRecords(order).filter(record => record.status !== 'completed' && record.restoreSnapshot?.item);
+            const restoreCancelledItem = async (order, record) => {
+                const snap = record?.restoreSnapshot;
+                if (!snap?.item || record.status === 'completed') return;
+                if (!confirm(`確定復原「${snap.item.name || '餐點'} ×${snap.item.qty}」？\n餐點會加回訂單，待退款 $${Number(record.amount || 0).toLocaleString('zh-TW')} 會清掉。`)) return;
+                let stockDone = false;
+                try {
+                    if (record.stockRestored) {
+                        const ok = await adjustOrderStock({ items: [snap.item] }, -1);
+                        if (!ok) { alert('庫存不足，無法復原這一項，請先確認庫存。'); return; }
+                        stockDone = true;
+                    }
+                    const result = await runTransaction(dbRef(db, `orders/${order.key}`), current => {
+                        if (!current) return;
+                        const records = getRefundRecords(current);
+                        const target = records.find(r => r.id === record.id && r.status !== 'completed' && r.restoreSnapshot?.item);
+                        if (!target) return;
+                        const rs = target.restoreSnapshot;
+                        const amount = Number(target.amount) || 0;
+                        const mergeItem = (list, item) => {
+                            const existing = item.uid ? list.find(i => i.uid === item.uid) : null;
+                            if (existing) existing.qty = (Number(existing.qty) || 0) + (Number(item.qty) || 0);
+                            else list.push({ ...item });
+                            return item.uid ? list.findIndex(i => i.uid === item.uid) : list.length - 1;
+                        };
+                        current.items = Array.isArray(current.items) ? current.items.map(i => ({ ...i })) : [];
+                        if (rs.source === 'addon' && rs.addonKey) {
+                            current.addonPayments = { ...(current.addonPayments || {}) };
+                            const payment = current.addonPayments[rs.addonKey]
+                                ? { ...current.addonPayments[rs.addonKey], items: (current.addonPayments[rs.addonKey].items || []).map(i => ({ ...i })) }
+                                : { ...(rs.payment || {}), items: [], amount: 0 };
+                            const idx = mergeItem(payment.items, rs.item);
+                            payment.amount = (Number(payment.amount) || 0) + amount;
+                            current.addonPayments[rs.addonKey] = payment;
+                            if (rs.mainItem) mergeItem(current.items, { ...rs.mainItem, addonPaymentKey: rs.addonKey, addonItemIndex: idx });
+                        } else {
+                            mergeItem(current.items, rs.item);
+                            if (current.baseTotal !== undefined) current.baseTotal = (Number(current.baseTotal) || 0) + amount;
+                        }
+                        current.total = (Number(current.total) || 0) + amount;
+                        current.refundRecords = records.filter(r => r.id !== record.id);
+                        current.refundDue = current.refundRecords.filter(r => r.status !== 'completed').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+                        current.refundStatus = current.refundDue > 0 ? 'pending' : 'none';
+                        current.cancelAllRequested = countRemainingOrderItems(current) === 0;
+                        return current;
+                    });
+                    if (!result.committed) {
+                        if (stockDone) await adjustOrderStock({ items: [snap.item] }, 1).catch(() => {});
+                        alert('訂單狀態已更新，這一項尚未復原，請重新確認。');
+                    }
+                } catch (error) {
+                    if (stockDone) await adjustOrderStock({ items: [snap.item] }, 1).catch(() => {});
+                    reportPageError(error?.message || error, error?.stack);
+                    alert('復原這一項失敗：' + (error?.message || error));
+                }
+            };
             const openOrderAmountModal = (order) => { selectedAmountOrderKey.value = order?.key || null; showOrderAmountModal.value = true; };
             const formatRecordTime = (value) => {
                 const n = Number(value);
@@ -3960,6 +4020,7 @@ const removeMenuItem = (item) => {
                         }
 
                         const currentPayment = isAddon ? { ...(nextPayments[addonKey] || {}) } : null;
+                        let mainMirrorSnapshot = null;
                         const currentIsLastAddon = isAddon && currentSource.length === 1 && qty >= Number(currentItem.qty || 0);
                         const calculatedAmount = itemRefundAmount(current, payKey, currentItem, qty);
                         if (Math.abs(calculatedAmount - amount) > 0.001 || calculatedAmount > (Number(current.total) || 0)) {
@@ -3981,7 +4042,7 @@ const removeMenuItem = (item) => {
 
                             let parentIndex = nextMain.findIndex(i => i.addonPaymentKey === addonKey && Number(i.addonItemIndex) === currentIndex);
                             if (parentIndex < 0) parentIndex = nextMain.findIndex(i => i.name === `${currentItem.name} [加點]` && Number(i.price) === Number(currentItem.price));
-                            if (parentIndex >= 0) {
+                            if (parentIndex >= 0) { mainMirrorSnapshot = { ...nextMain[parentIndex], qty };
                                 if (qty >= Number(nextMain[parentIndex].qty || 0)) nextMain.splice(parentIndex, 1);
                                 else nextMain[parentIndex].qty = Number(nextMain[parentIndex].qty) - qty;
                             }
@@ -4007,7 +4068,8 @@ const removeMenuItem = (item) => {
                         const records = getRefundRecords(current).map(r => ({ ...r }));
                         records.push({
                             id: recordId, items: recordItems, amount, status: 'pending', method: '現金',
-                            sourcePaymentMethod, createdAt, addonPaymentKey: addonKey, paymentKey: payKey, stockRestored
+                            sourcePaymentMethod, createdAt, addonPaymentKey: addonKey, paymentKey: payKey, stockRestored,
+                            restoreSnapshot: { source: isAddon ? 'addon' : 'main', addonKey, item: { ...currentItem, qty, servedQty: 0 }, mainItem: mainMirrorSnapshot, payment: currentIsLastAddon ? currentPayment : null }
                         });
                         current.refundRecords = records;
                         current.refundStatus = 'pending';
@@ -5099,7 +5161,7 @@ const toggleItemReady = (order, itemIndex) => changeItemServed(order, itemIndex,
             return { 
                 shopName, isLoggedIn, loginUser, loginPass, loginError, checkLogin, isLoggingIn, showLoginPassword, logout,
                 selectedDate, isToday, formattedDateString, pendingOrders, processingOrders, scheduledOrders, promoteScheduledOrder, historyOrders, visibleHistoryOrders, cancelledOrders, refundOrders, markRefundGroupCompleted, getRefundRecords, getPendingRefundAmount, getOrderRefundTotal, getCompletedRefundTotal, openOrderAmountModal, showOrderAmountModal, selectedAmountOrder, getPendingRefundGroups, getRefundSourceMethod, refundMethodSelections, formatRecordTime, canCompleteOrder, areAllItemsReady, cancelSelection, openCancelSelector, adjustCancelQty, confirmItemCancellation, getAddonPayments, getBaseOrderAmount, getAddonOrderAmount, getMainOrderItems, changeItemServed, changeAddonItemServed, getServedItemQty, getRemainingItemQty, deleteAddonPaymentItem,
-                dailyRevenue, hasCompletedFullCancellation, cashRevenue, linePayRevenue, completedOrdersCount, lowStockItems, showLowStockModal, restoreAutoDisabledStockItem, toggleMenuItemActive, getOrderItemStock, readyToPickupOrders, reportRefundRecords, salesReport, showReport, updateStatus, exportCombinedReport, monthlyArchives, downloadArchivedMonthReport, selectedReportMonth, reportMonthOptions, formatReportMonth, reportMonthSummary, reportMonthLoading, downloadSelectedMonthReport, archiveDownloadMonths, showArchiveDownloadModal, isExporting, cloudExportChoice, resolveCloudExportChoice, historyRefundSelection, openHistoryRefundSelector, adjustHistoryRefundQty, confirmHistoryItemRefund, getRefundedQty, cancelRequestedOrders, approveCancellation, rejectCancellation, archiveOrder, restoreCancelledOrder, undoCallOrder, discountTargetOrder, discountMode, discountInput, discountBaseTotal, discountPreviewAmount, openDiscountModal, applyDiscount, confirmDiscount,
+                dailyRevenue, hasCompletedFullCancellation, hasPendingFullCancellation, restorableItemRecords, restoreCancelledItem, cashRevenue, linePayRevenue, completedOrdersCount, lowStockItems, showLowStockModal, restoreAutoDisabledStockItem, toggleMenuItemActive, getOrderItemStock, readyToPickupOrders, reportRefundRecords, salesReport, showReport, updateStatus, exportCombinedReport, monthlyArchives, downloadArchivedMonthReport, selectedReportMonth, reportMonthOptions, formatReportMonth, reportMonthSummary, reportMonthLoading, downloadSelectedMonthReport, archiveDownloadMonths, showArchiveDownloadModal, isExporting, cloudExportChoice, resolveCloudExportChoice, historyRefundSelection, openHistoryRefundSelector, adjustHistoryRefundQty, confirmHistoryItemRefund, getRefundedQty, cancelRequestedOrders, approveCancellation, rejectCancellation, archiveOrder, restoreCancelledOrder, undoCallOrder, discountTargetOrder, discountMode, discountInput, discountBaseTotal, discountPreviewAmount, openDiscountModal, applyDiscount, confirmDiscount,
                 shopIsOpen, toggleShopStatus, deleteOrder, voidHistoryOrder, deleteOrderItem, openPendingItemSelector, confirmPendingItemRemoval, toggleItemReady,
                 deleteAllOrdersByDate, isDeviceClockWrong, currentTab, frontTab, isDesktop, menuSettings, 
                 brandSettings, waitSettings, savedWaitMinutes, waitApplyScope, saveWaitSettings, waitSettingsSaveState, scheduledCapacitySettings, showBatchPickupModal, showScheduledOrdersModal, showScheduledSettingsModal, batchPickupMode, batchPickupMinutes, batchPickupTime, formatPickupTime, formatPickupTimeInput, scheduledTimeSlotOptions, scheduledTimeSelectOptions, getNextScheduledSlot, saveOrderPickupTime, formatTimeDigits, lockOrderPickupTime, unlockOrderPickupTime, isPickupTimeLate, applyBatchPickupAdjustment, addonMergeOrder, addonMergeMethod, addonMergeParent, showAddonDelayPrompt, showAddonDelayPicker, addonDelaySelectedTime, addonDelaySuggestedTime, addonDelayMerging, openAddonMergePrompt, closeAddonMergePrompt, chooseAddonDelayNo, chooseAddonDelayYes, cancelAddonDelayPicker, confirmAddonDelayPicker,
