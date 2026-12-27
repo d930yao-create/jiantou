@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v2.39 2026-12-27 修改：現場點餐改長條列簡單版、分類標籤列、無圖片、售完直接隱藏。 -->
 <!-- v2.38 2026-12-27 修改：出餐準備總覽關閉改「關閉」文字正常大小，移除底部全寬關閉鈕，其餘不變。 -->
 <!-- v2.37 2026-12-27 修改：診斷摘要自動記錄到錯誤紀錄（卡超過2秒或每10分鐘，只記數字、節流防洗版）。 -->
 <!-- v2.36 2026-12-27 修改：出餐準備總覽手機全寬、餐點名稱完整換行、關閉按鈕放大並加底部關閉鈕，桌機維持原寬。 -->
@@ -54,8 +55,8 @@
         window.MARKET_CONFIG = {
             branchMode: true,
             shopName: "尖頭油飯", 
-            cloudBackupUrl: "https://script.google.com/macros/s/AKfycbw6D8VDtpRjb21RCj9Bldsm4MMjArY3Iu0F53swl_E-h1AGEPXS3GCMNk07WprJe05oEA/exec",
-            cloudBackupToken: "9f19b7df1d39bb9cab9a10c43bc80d71",
+            cloudBackupUrl: "",
+            cloudBackupToken: "",
             firebase: {
   apiKey: "AIzaSyCrXoKUHMvQ8LMr_YuaQYTWEdLfWFYeLYY",
   authDomain: "jiantou-000rlhad.firebaseapp.com",
@@ -528,17 +529,17 @@
                     <div class="flex-1 overflow-hidden relative">
                         
                         <div v-show="!isPosCheckoutView" class="absolute inset-0 flex flex-col bg-stone-100/50">
-                            <div class="flex-1 overflow-y-auto p-5 grid grid-cols-2 sm:grid-cols-3 gap-4 nav-scrollbar content-start pb-28">
-                                <article v-for="item in activeMenuSettings" :key="item.id" class="bg-white p-4 rounded-2xl border border-stone-200 shadow-sm flex flex-col cursor-pointer active:scale-95 transition-transform" @click="addPosCart(item)">
-                                    <span class="font-bold text-stone-800 text-base mb-3 leading-tight">{{ item.name }}</span>
-                                    <div class="flex justify-between items-end mt-auto">
-                                        <span class="text-lg text-stone-800 font-bold serif">${{ item.price }}</span>
-                                        <span v-if="item.stock !== null && item.stock !== '' && Number(item.stock) <= 5 && Number(item.stock) > 0" class="text-[10px] text-stone-400 font-medium">剩 {{ item.stock }}</span>
-                                        <div v-else class="w-7 h-7 rounded-full bg-stone-50 border border-stone-100 flex items-center justify-center text-stone-400">
-                                            <span class="material-icons-round text-[14px]">add</span>
-                                        </div>
-                                    </div>
+                            <div class="flex-shrink-0 bg-white border-b border-stone-200 px-3 py-2 flex gap-2 overflow-x-auto nav-scrollbar">
+                                <button v-for="cat in posCategories" :key="cat" @click="posCategory = cat" class="flex-shrink-0 px-4 py-2 rounded-full text-sm font-bold border-2 transition-all" :class="posCategory === cat ? 'bg-stone-800 text-white border-stone-800' : 'bg-white text-stone-500 border-stone-200'">{{ cat }}</button>
+                            </div>
+                            <div class="flex-1 overflow-y-auto p-3 space-y-2 nav-scrollbar pb-28">
+                                <article v-for="item in posMenuItems" :key="item.id" class="bg-white px-4 py-3 rounded-xl border border-stone-200 shadow-sm flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-transform" @click="addPosCart(item)">
+                                    <span class="font-bold text-stone-800 text-base leading-tight flex-1 min-w-0">{{ item.name }}</span>
+                                    <span v-if="item.stock !== null && item.stock !== '' && Number(item.stock) <= 5 && Number(item.stock) > 0" class="text-[11px] text-orange-500 font-bold flex-shrink-0">剩 {{ item.stock }}</span>
+                                    <span class="text-base text-stone-800 font-bold serif flex-shrink-0">${{ item.price }}</span>
+                                    <span class="w-8 h-8 rounded-full bg-stone-800 text-white flex items-center justify-center flex-shrink-0"><span class="material-icons-round text-base">add</span></span>
                                 </article>
+                                <p v-if="!posMenuItems.length" class="text-center text-stone-400 text-sm py-10">這個分類目前沒有可點餐點</p>
                             </div>
                             
                             <div class="absolute bottom-0 left-0 right-0 p-5 bg-gradient-to-t from-stone-200 via-stone-100 to-transparent">
@@ -2470,7 +2471,7 @@ const moveCategoryDown = (idx) => {
                 return searchQuery.value ? sorted : sorted.slice(0, 50);
             });
 
-            const activeMenuSettings = computed(() => menuSettings.value.filter(item => item.active));
+            const activeMenuSettings = computed(() => menuSettings.value.filter(item => item.active && (item.stock === null || item.stock === undefined || item.stock === '' || Number(item.stock) > 0)));
             const validOrders = computed(() => filteredOrders.value.filter(o => o.status === 'paid' || o.status === 'cancel_requested' || o.status === 'done' || o.status === 'archived'));
             // ==MONEY==
             const VALID_STATUS = ['paid','cancel_requested','done','archived'];
@@ -3213,6 +3214,9 @@ const salesReport = computed(() => {
             };
 
             const posCartCount = computed(() => Object.values(posCart.value).reduce((a, b) => a + (Number(b?.qty) || 0), 0));
+            const posCategory = ref('全部');
+            const posCategories = computed(() => ['全部', ...new Set(activeMenuSettings.value.map(item => item.category || '其他'))]);
+            const posMenuItems = computed(() => posCategory.value === '全部' ? activeMenuSettings.value : activeMenuSettings.value.filter(item => (item.category || '其他') === posCategory.value));
             const posCartTotal = computed(() => {
                 let total = 0;
                 for (const cartKey in posCart.value) {
@@ -5087,7 +5091,7 @@ const toggleItemReady = (order, itemIndex) => changeItemServed(order, itemIndex,
                 saveFrontEndSettings, addMenuItem, moveMenuUp, moveMenuDown, 
                 addOptionGroup, removeOptionGroup, addOption, removeOption, removeMenuItem, filteredOrders, 
                 posCart, posPhoneSuffix, posNote, posPaymentMethod, posOrderType, posScheduledTime, posSelectedItem, posSelections, activeMenuSettings,
-                posCartCount, posCartTotal, addPosCart, confirmPosAddOptions, handlePosSelect, isPosOptionSelected, increasePosCart, decreasePosCart, removePosCartItem, clearPosCart, handlePosPhoneSuffixInput, isPosSubmitting, submitPosOrder, updateOrderNote,
+                posCartCount, posCartTotal, posCategory, posCategories, posMenuItems, addPosCart, confirmPosAddOptions, handlePosSelect, isPosOptionSelected, increasePosCart, decreasePosCart, removePosCartItem, clearPosCart, handlePosPhoneSuffixInput, isPosSubmitting, submitPosOrder, updateOrderNote,
                 showPosTrackingQr, posTrackingQrDataUrl, posTrackingNumber,
                 openOrderTrackingQr,
                 recallOrder, marqueeSettings, showPrepStats, preparationStats, prepOverviewCutoff, expandedPrepItems, togglePrepItem, expandedServedItems, expandedHistoryOrders, branchMode, branchId, switchBranch, orderSearchNumber, highlightedOrderKey, searchOrderByNumber, orderSearchMatches, orderSearchIndex, stepOrderSearch, showErrorLogModal, errorLogList, openErrorLogModal, clearErrorLogs, prepAlertRules, addPrepAlertRule, removePrepAlertRule, togglePrepAlertProduct, getPrepAlertRuleCount,

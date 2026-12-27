@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.14 2026-12-27 修改：客人點餐前台加明顯分類分頁標籤列，點了跳到該分類。 -->
 <!-- v1.13 2026-12-25 修改：送單前確認匿名身分，IndexedDB／token 失效自動重新匿名登入，PERMISSION_DENIED 重登後重送一次。功能不增減。 -->
 <!-- v1.12 2026-12-15 修改：分店網址小寫b自動當B店、本機訂單紀錄依店別（Firebase專案）區隔避免兩家店串單 -->
 <!-- v1.11 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；按「我已取餐」先確認「確定已經拿到餐點了嗎？」 -->
@@ -167,10 +168,13 @@
             </div>
         </div>
 
+        <div class="flex-shrink-0 bg-[#FDFBF7] border-b border-stone-200 px-4 py-2.5 flex gap-2 overflow-x-auto nav-scrollbar z-10">
+            <button v-for="(items, category) in groupedMenu" :key="'tab-' + category" @click="scrollToCategory(category)" class="flex-shrink-0 px-5 py-2.5 rounded-full text-base font-bold border-2 transition-all" :class="selectedCategory === category ? 'bg-brick text-white border-brick shadow-md' : 'bg-white text-stone-600 border-stone-200'">{{ category }}</button>
+        </div>
         <div class="flex-1 overflow-y-auto px-5 pt-4 pb-64 transition-all duration-500" 
              :class="isWaitingForMeal ? 'opacity-40 pointer-events-none blur-[1px]' : ''">
             
-            <div v-for="(items, category) in groupedMenu" :key="category" class="mb-8">
+            <div v-for="(items, category) in groupedMenu" :key="category" :id="'cat-' + category" class="mb-8 scroll-mt-24">
                 <h2 class="text-lg font-bold text-stone-700 mb-4 px-2 border-l-4 border-brick">{{ category }}</h2>
                 <div class="space-y-4">
                     <div v-for="item in items" :key="item.id" 
@@ -926,6 +930,8 @@
                 }
             });
 
+            const selectedCategory = ref('');
+            const scrollToCategory = (category) => { selectedCategory.value = category; const el = document.getElementById('cat-' + category); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
             const groupedMenu = computed(() => {
                 const groups = {};
                 menuCategories.value.forEach(cat => groups[cat] = []);
@@ -1465,7 +1471,7 @@
 
             return { 
                 brandInfo, marqueeData, waitSettings, pickupTimeUpdated, formatPickupTime,
-                groupedMenu, 
+                groupedMenu, selectedCategory, scrollToCategory, 
                 menu, cart, myOrder, isSubmitting, currentCallingNumber,
                 getItemCount, addToCart, removeFromCart, cartCount, cartTotal, submitOrder, getStatusText,
                 shopIsOpen, showDetails, isConfirming, openConfirmation,
