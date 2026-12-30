@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- YK9 UI refresh: based on admin v2.42; presentation only. -->
 <!-- v2.42 2026-12-27 修改：單品取消存復原資料、退款完成前可復原這一項、逐項全空不再誤判整單復原。 -->
 <!-- v2.41 2026-12-27 修改：拿掉訂單卡上方「已整單取消」小標籤，保留下方灰條與復原鈕。 -->
 <!-- v2.40 2026-12-27 修改：預定單轉入假失敗先確認狀態、時間欄位自動插入冒號、診斷只記卡超過2秒。 -->
@@ -121,6 +122,48 @@
         });
     }
 </script>
+<style id="yk9-layout-refresh">
+/* Dashboard only: clear lanes, consistent cards, and compact controls. */
+.yk-dashboard-head { min-height:56px; box-shadow:none; border-color:#e7e5e4; }
+.yk-dashboard-tabs { padding:6px 8px; gap:4px; }
+.yk-dashboard-tabs button { flex:1 0 auto; min-height:40px; }
+.yk-board { background:#f5f5f4; gap:10px; padding:10px; }
+.yk-board > .yk-lane { min-width:0; border-radius:14px; box-shadow:none; border-top-width:3px; }
+.yk-board > .yk-lane > header { padding:10px 8px; min-height:44px; }
+.yk-board > .yk-lane > header > :first-child { font-size:13px; }
+.yk-lane-pending { border-top-color:#a8a29e; }
+.yk-lane-making { border-top-color:var(--color-primary); }
+.yk-lane-history { border-top-color:#6b927c; }
+.yk-board > .yk-lane > .overflow-y-auto { background:#faf9f7; }
+.yk-order-card { border-radius:12px; box-shadow:0 1px 2px rgba(41,37,36,.04); }
+.yk-order-head { flex-wrap:wrap; row-gap:6px; }
+.yk-order-head > span:first-child, .yk-history-head > span:first-child { font-variant-numeric:tabular-nums; color:var(--color-primary-dark); font-size:20px; }
+.yk-order-head > div.min-w-0 { flex-shrink:0; }
+.yk-order-head input, .yk-order-head select { min-height:30px; font-variant-numeric:tabular-nums; }
+.yk-order-head > div.flex-shrink-0 { flex-wrap:wrap; max-width:100%; }
+.yk-history-head { flex-wrap:wrap; }
+.yk-history-head > span:last-child { flex-wrap:wrap; max-width:100%; margin-left:auto; }
+.yk-checkout-row { flex-wrap:nowrap; gap:4px; }
+.yk-checkout-row > button { white-space:nowrap; min-height:44px; }
+.yk-checkout-row > button.w-10 { width:36px; }
+.yk-making-tools { flex-wrap:wrap; gap:6px; }
+.yk-making-tools > div:last-child { display:flex; flex:1 1 auto; min-width:0; gap:4px; }
+.yk-making-tools > div:last-child button { flex:1; justify-content:center; min-height:34px; padding-inline:5px; }
+.yk-dashboard-foot { padding:8px 10px; padding-bottom:max(8px, env(safe-area-inset-bottom)); gap:6px; }
+.yk-dashboard-foot > button { min-height:40px; }
+.yk-dashboard-foot > button:nth-child(3) { background:var(--color-primary); color:var(--color-primary-contrast); }
+@media(max-width:1023px){
+ .yk-board { padding:6px; }
+ .yk-dashboard-foot { gap:4px; padding-inline:6px; }
+ .yk-dashboard-foot > button { padding-inline:8px; }
+}
+@media(max-width:390px), (min-width:1024px) and (max-width:1320px){
+ .yk-checkout-row > button { font-size:11px; gap:2px; }
+ .yk-checkout-row > button.flex-1 > .material-icons-round { display:none; }
+ .yk-checkout-row > button.w-10 { width:32px; }
+ .yk-making-tools > div:last-child button > .material-icons-round { display:none; }
+}
+</style>
 </head>
 <body class="h-[100dvh] flex flex-col overflow-hidden text-stone-700 select-none">
 
@@ -145,7 +188,7 @@
     </div>
 
     <div v-else class="flex-1 flex flex-col h-full overflow-hidden">
-        <header class="bg-white px-2.5 sm:px-4 py-2 border-b flex items-center justify-between gap-2 shadow-sm z-10 flex-shrink-0 min-w-0">
+        <header class="yk-dashboard-head bg-white px-2.5 sm:px-4 py-2 border-b flex items-center justify-between gap-2 shadow-sm z-10 flex-shrink-0 min-w-0">
             <div class="flex items-center gap-1.5 min-w-0">
                 <span v-if="!branchMode" class="text-xs sm:text-sm font-bold bg-stone-100 border border-stone-200 rounded-lg px-3 py-2 truncate">{{ shopName || '未命名商店' }}</span>
                 <select v-else :value="branchId" @change="switchBranch($event.target.value)" class="text-xs sm:text-sm font-bold bg-stone-100 border border-stone-200 rounded-lg px-2 py-2 max-w-[46vw] truncate" title="點一下切換分店">
@@ -166,15 +209,15 @@
         </header>
 
 
-        <nav class="flex lg:hidden bg-stone-100 p-1 gap-1 border-b border-stone-200 flex-shrink-0 overflow-x-auto nav-scrollbar">
+        <nav class="yk-dashboard-tabs flex lg:hidden bg-stone-100 p-1 gap-1 border-b border-stone-200 flex-shrink-0 overflow-x-auto nav-scrollbar">
             <button @click="currentTab='pending'" class="flex-shrink-0 px-3 py-2 rounded-full text-sm font-bold transition-colors" :class="currentTab==='pending' ? 'bg-white shadow text-stone-800' : 'text-stone-400'">待結帳 ({{ pendingOrders.length }})<span v-if="cancelRequestedOrders.length" class="ml-1 text-amber-600">· 取消 {{ cancelRequestedOrders.length }}</span></button>
             <button @click="currentTab='processing'" class="flex-shrink-0 px-3 py-2 rounded-full text-sm font-bold transition-colors" :class="currentTab==='processing' ? 'bg-white shadow text-stone-800' : 'text-stone-400'">製作中 ({{ processingOrders.length }})</button>
             <button @click="currentTab='history'" class="flex-shrink-0 px-3 py-2 rounded-full text-sm font-bold transition-colors" :class="currentTab==='history' ? 'bg-white shadow text-stone-800' : 'text-stone-400'">已出餐 ({{ historyOrders.length }})</button>
         </nav>
 
 
-        <main class="flex-1 overflow-hidden relative flex flex-col lg:flex-row p-2 gap-2 min-h-0">
-            <section v-show="currentTab === 'pending' || isDesktop" class="flex-1 min-w-[220px] bg-white rounded-xl shadow-sm flex flex-col border-t-4 border-gray-400 overflow-hidden min-h-0 lg:flex">
+        <main class="yk-board flex-1 overflow-hidden relative flex flex-col lg:flex-row p-2 gap-2 min-h-0">
+            <section v-show="currentTab === 'pending' || isDesktop" class="yk-lane yk-lane-pending flex-1 min-w-[220px] bg-white rounded-xl shadow-sm flex flex-col border-t-4 border-gray-400 overflow-hidden min-h-0 lg:flex">
                 <header class="p-2 bg-gray-100 font-bold text-stone-500 text-xs flex items-center justify-between px-2 flex-shrink-0">
                     <span>待結帳</span>
                     <div class="flex items-center gap-2"><button @click="showBatchPickupModal = true" class="px-2 py-1 rounded-full bg-white border border-stone-200 text-stone-600 text-[10px] font-bold whitespace-nowrap">批次調整時間</button><span class="bg-gray-200 px-2 rounded-full text-[10px]">{{ pendingOrders.length }}</span></div>
@@ -197,9 +240,9 @@
                             </div>
                         </article>
                     </div>
-                    <article v-for="order in pendingOrders" :key="order.key" :id="'order-' + order.key" class="p-3 border rounded-lg shadow-sm" :class="[order.isAddon ? 'bg-yellow-50/50 border-yellow-200' : 'bg-white border-stone-100', highlightedOrderKey === order.key ? 'ring-4 ring-amber-400' : '']">
+                    <article v-for="order in pendingOrders" :key="order.key" :id="'order-' + order.key" class="yk-order-card p-3 border rounded-lg shadow-sm" :class="[order.isAddon ? 'bg-yellow-50/50 border-yellow-200' : 'bg-white border-stone-100', highlightedOrderKey === order.key ? 'ring-4 ring-amber-400' : '']">
                         <div>
-                            <div class="flex items-center gap-1.5 mb-2 pb-2 border-b border-dashed border-stone-100 flex-nowrap min-w-0">
+                            <div class="yk-order-head flex items-center gap-1.5 mb-2 pb-2 border-b border-dashed border-stone-100 flex-nowrap min-w-0">
                                 <span class="font-bold text-lg text-stone-800 whitespace-nowrap flex-shrink-0">#{{ order.number }}</span>
                                 <span class="text-[11px] text-stone-400 whitespace-nowrap flex-shrink-0">下單 {{ order.timeString }}</span>
                                 <div v-if="!order.isAddon" class="flex items-center gap-1 min-w-0" @click.stop>
@@ -253,7 +296,7 @@
                             
                             <div v-if="Number(order.discountAmount) > 0" class="mt-2 flex justify-between items-center text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg px-2.5 py-1.5"><span>折扣{{ order.discountLabel ? '（' + order.discountLabel + '）' : '' }} -$${{ Number(order.discountAmount).toLocaleString('zh-TW') }}</span><span>應收 ${{ Number(order.total || 0).toLocaleString('zh-TW') }}</span></div>
                             <!-- 收款列：左起垃圾桶取消整單、QR、加點，右為現金／LINE Pay -->
-                            <div class="mt-3 flex gap-1.5" @click.stop>
+                            <div class="yk-checkout-row mt-3 flex gap-1.5" @click.stop>
                                 <button @click.stop.prevent="deleteOrder(order)" class="w-10 min-h-[44px] rounded-full bg-white border border-red-200 text-red-500 flex items-center justify-center flex-shrink-0 active:scale-95" title="取消整單"><span class="material-icons-round text-base">delete_outline</span></button>
                                 <button @click.stop="openOrderTrackingQr(order)" class="w-10 min-h-[44px] rounded-full bg-white border border-stone-200 text-stone-500 flex items-center justify-center flex-shrink-0 active:scale-95" title="顯示訂單追蹤 QR Code"><span class="material-icons-round text-base">qr_code_2</span></button>
                                 <button v-if="isToday && !order.isAddon" @click.stop="openPosAddon(order)" class="w-10 min-h-[44px] rounded-full bg-white border border-stone-300 text-stone-700 flex items-center justify-center flex-shrink-0 active:scale-95" title="加點"><span class="material-icons-round text-base">add_circle</span></button>
@@ -271,9 +314,9 @@
                 </div>
             </section>
 
-            <section v-show="currentTab === 'processing' || isDesktop" class="flex-1 min-w-[220px] bg-white rounded-xl shadow-sm flex flex-col border-t-4 border-primary overflow-hidden min-h-0 lg:flex relative">
+            <section v-show="currentTab === 'processing' || isDesktop" class="yk-lane yk-lane-making flex-1 min-w-[220px] bg-white rounded-xl shadow-sm flex flex-col border-t-4 border-primary overflow-hidden min-h-0 lg:flex relative">
                 <header class="p-2 bg-red-50 text-primary flex-shrink-0 border-b border-red-100">
-                    <div class="font-bold text-xs flex justify-between items-center px-1">
+                    <div class="yk-making-tools font-bold text-xs flex justify-between items-center px-1">
                         <div class="hidden lg:flex items-center gap-2"><span>製作中</span><span class="bg-red-100 px-2 py-0.5 rounded-full text-[10px]">{{ processingOrders.length }}</span></div>
                         <div class="flex items-center gap-1">
                             <button @click="showScheduledOrdersModal = true" class="flex items-center gap-1 bg-white border border-amber-200 px-2 py-1 rounded-full text-amber-800 shadow-sm active:scale-95"><span class="material-icons-round text-[14px]">event</span><span class="text-[10px] font-bold whitespace-nowrap">預定單 {{ scheduledOrders.length }}</span></button>
@@ -285,9 +328,9 @@
                 </header>
                 
                 <div class="flex-1 overflow-y-auto p-2 space-y-2">
-                    <article v-for="order in processingOrders" :key="order.key" :id="'order-' + order.key" class="p-2.5 border border-red-100 bg-red-50/20 rounded-lg shadow-sm" :class="highlightedOrderKey === order.key ? 'ring-4 ring-amber-400' : ''">
+                    <article v-for="order in processingOrders" :key="order.key" :id="'order-' + order.key" class="yk-order-card p-2.5 border border-red-100 bg-red-50/20 rounded-lg shadow-sm" :class="highlightedOrderKey === order.key ? 'ring-4 ring-amber-400' : ''">
                         <div>
-                            <div class="flex items-center gap-1.5 mb-2 pb-1.5 border-b border-red-100 flex-nowrap min-w-0">
+                            <div class="yk-order-head flex items-center gap-1.5 mb-2 pb-1.5 border-b border-red-100 flex-nowrap min-w-0">
                                 <span class="font-bold text-lg text-stone-800 whitespace-nowrap flex-shrink-0">#{{ order.number }}</span>
                                 <span class="text-[11px] text-stone-400 whitespace-nowrap flex-shrink-0">下單 {{ order.timeString }}</span>
                                 <div v-if="!order.isAddon" class="flex items-center gap-1 min-w-0" @click.stop>
@@ -452,7 +495,7 @@
                 </div>
             </section>
 
-            <section v-show="currentTab === 'history' || isDesktop" class="flex-1 min-w-[220px] bg-white rounded-xl shadow-sm flex flex-col border-t-4 border-stone-300 overflow-hidden min-h-0 lg:flex">
+            <section v-show="currentTab === 'history' || isDesktop" class="yk-lane yk-lane-history flex-1 min-w-[220px] bg-white rounded-xl shadow-sm flex flex-col border-t-4 border-stone-300 overflow-hidden min-h-0 lg:flex">
                 <header class="p-2 bg-stone-200 text-stone-600 text-xs flex-shrink-0">
                     <div class="flex justify-between items-center"><span class="font-bold">訂單紀錄</span><span class="bg-stone-300 px-2 rounded-full">{{ historyOrders.length }}</span></div>
                     <div class="flex items-center gap-1.5 mt-1.5">
@@ -466,8 +509,8 @@
                     </div>
                 </header>
                 <div class="flex-1 overflow-y-auto p-2 space-y-2 bg-stone-50/50">
-                    <article v-for="order in visibleHistoryOrders" :key="order.key" :id="'order-' + order.key" class="p-3 bg-white rounded-xl border border-stone-200 shadow-sm text-sm" :class="highlightedOrderKey === order.key ? 'ring-4 ring-amber-400' : ''">
-                        <div class="flex justify-between items-center gap-2 cursor-pointer" @click="expandedHistoryOrders[order.key] = !expandedHistoryOrders[order.key]"><span class="font-bold text-xl">#{{ order.number }}</span><span class="flex items-center gap-1.5 flex-shrink-0"><span class="text-[10px] px-2 py-1 rounded-full font-bold" :class="order.status==='done' ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-stone-500'">{{ order.status==='done' ? '可取餐' : '已取餐' }}</span><button @click.stop="openOrderAmountModal(order)" class="px-2 py-1.5 rounded-full border text-sm font-bold bg-white border-stone-200 text-primary active:bg-red-50" title="點一下看明細／金額">${{ Number(order.originalTotal ?? order.total ?? 0).toLocaleString('zh-TW') }}</button><button v-if="order.status==='done'" :disabled="!isConnected" :class="!isConnected ? 'opacity-40 cursor-not-allowed' : ''" @click.stop="archiveOrder(order)" class="px-2.5 py-1.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">確認已取餐</button><span class="material-icons-round text-stone-400 text-lg">{{ expandedHistoryOrders[order.key] ? 'expand_less' : 'expand_more' }}</span></span></div>
+                    <article v-for="order in visibleHistoryOrders" :key="order.key" :id="'order-' + order.key" class="yk-order-card p-3 bg-white rounded-xl border border-stone-200 shadow-sm text-sm" :class="highlightedOrderKey === order.key ? 'ring-4 ring-amber-400' : ''">
+                        <div class="yk-history-head flex justify-between items-center gap-2 cursor-pointer" @click="expandedHistoryOrders[order.key] = !expandedHistoryOrders[order.key]"><span class="font-bold text-xl">#{{ order.number }}</span><span class="flex items-center gap-1.5 flex-shrink-0"><span class="text-[10px] px-2 py-1 rounded-full font-bold" :class="order.status==='done' ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-stone-500'">{{ order.status==='done' ? '可取餐' : '已取餐' }}</span><button @click.stop="openOrderAmountModal(order)" class="px-2 py-1.5 rounded-full border text-sm font-bold bg-white border-stone-200 text-primary active:bg-red-50" title="點一下看明細／金額">${{ Number(order.originalTotal ?? order.total ?? 0).toLocaleString('zh-TW') }}</button><button v-if="order.status==='done'" :disabled="!isConnected" :class="!isConnected ? 'opacity-40 cursor-not-allowed' : ''" @click.stop="archiveOrder(order)" class="px-2.5 py-1.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">確認已取餐</button><span class="material-icons-round text-stone-400 text-lg">{{ expandedHistoryOrders[order.key] ? 'expand_less' : 'expand_more' }}</span></span></div>
                         <div v-if="expandedHistoryOrders[order.key]">
                         <div class="flex justify-between items-center mt-2 mb-3"><span class="text-xs text-stone-400">{{ order.timeString }}</span><span v-if="order.archivedBy==='customer'" class="text-[10px] text-emerald-600 font-bold">客人自己確認取餐</span></div>
                         <div v-for="(item,idx) in (order.items||[]).filter(item => !String(item.name).includes(' [加點]'))" :key="idx" class="flex justify-between items-start gap-3 mb-2"><span class="font-bold text-base text-stone-800">{{ item.name }}<small v-if="item.options && item.options.length" class="block text-[10px] font-normal text-stone-400">{{ item.options.join('、') }}</small></span><span class="flex items-center gap-2"><b class="text-sm text-stone-700">${{ (Number(item.price) * Number(item.qty || 0)).toLocaleString('zh-TW') }}</b><b class="text-sm text-stone-500">×{{ item.qty }}</b><button v-if="getRefundedQty(order, item) < (Number(item.qty) || 0)" @click.stop="openHistoryRefundSelector(order, 'main', item)" class="text-[10px] px-2 py-1 rounded-full bg-white border border-orange-200 text-orange-600 font-bold">退費</button></span></div>
@@ -658,7 +701,7 @@
             </div>
         </main>
 
-        <footer class="bg-white p-2 border-t flex justify-start lg:justify-center gap-2 flex-shrink-0 safe-area-bottom shadow-[0_-5px_10px_rgba(0,0,0,0.02)] overflow-x-auto nav-scrollbar w-full">
+        <footer class="yk-dashboard-foot bg-white p-2 border-t flex justify-start lg:justify-center gap-2 flex-shrink-0 safe-area-bottom shadow-[0_-5px_10px_rgba(0,0,0,0.02)] overflow-x-auto nav-scrollbar w-full">
             <button @click="currentTab='menu'" class="flex-shrink-0 whitespace-nowrap text-xs text-stone-500 font-bold flex items-center gap-1 px-3 py-2 bg-stone-100 rounded-full active:scale-95">
                 <span class="material-icons-round text-sm">edit_note</span> 前台管理
             </button>

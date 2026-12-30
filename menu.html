@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- YK9 UI refresh: based on menu v1.4; presentation only. -->
 <!-- menu v1.4 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理 -->
 <html lang="zh-TW">
 <head>
@@ -54,6 +55,34 @@
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
         @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
     </style>
+<style id="yk9-layout-refresh">
+.yk-menu-page { max-width:840px; padding-top:24px; }
+.yk-menu-brand { margin-bottom:18px; }
+.yk-menu-logo { max-width:76px; max-height:76px; }
+.yk-menu-brand h1 { font-size:clamp(24px,5vw,32px); overflow-wrap:anywhere; }
+.yk-menu-wait { background:#fff; border-color:#e7ded5; margin-bottom:14px; }
+.yk-menu-wait > div { border-color:#e7ded5; }
+.yk-menu-wait > div > p:last-child { color:var(--color-primary-dark); font-size:clamp(15px,4vw,20px); }
+.yk-menu-nav { position:sticky; top:0; z-index:20; display:flex; overflow-x:auto; gap:8px; padding:10px 0; margin-bottom:14px; background:#fdfbf7; scrollbar-width:thin; }
+.yk-menu-tab { flex:0 0 auto; border:1px solid var(--color-primary-light); background:#fff; color:var(--color-primary-dark); border-radius:999px; padding:9px 15px; font-size:14px; font-weight:700; text-decoration:none; }
+.yk-menu-tab:active,.yk-menu-tab:focus-visible { background:var(--color-primary); color:var(--color-primary-contrast); }
+.yk-menu-category { scroll-margin-top:78px; }
+.yk-menu-category h2 { margin-bottom:10px; }
+.yk-menu-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+.yk-menu-card { display:flex; min-width:0; overflow:hidden; padding:10px; gap:12px; border-radius:14px; box-shadow:0 1px 2px rgba(41,37,36,.04); }
+.yk-menu-photo { flex:0 0 88px; width:88px; height:88px; border-radius:9px; align-self:center; }
+.yk-menu-card-body { flex:1; min-width:0; align-items:center; gap:8px; }
+.yk-menu-card h3 { font-family:'Noto Sans TC',sans-serif; font-size:16px; overflow-wrap:anywhere; }
+.yk-menu-card-body p { color:#78716c; font-size:13px; margin-top:4px; overflow-wrap:anywhere; }
+.yk-menu-card-body > div:last-child > span:first-child { font-size:17px; }
+@media(min-width:600px){
+ .yk-menu-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+ .yk-menu-card { display:block; padding:0; }
+ .yk-menu-photo { width:100%; height:clamp(120px,22vw,190px); border-radius:0; }
+ .yk-menu-card-body { padding:14px; align-items:flex-start; }
+}
+@media(max-width:350px){ .yk-menu-photo { width:66px; height:66px; flex-basis:66px; } .yk-menu-card { gap:8px; } .yk-menu-card-body { flex-wrap:wrap; } }
+</style>
 </head>
 <body class="text-stone-700 min-h-[100dvh] flex flex-col select-none">
 
@@ -64,11 +93,11 @@
         網路連線不穩，菜單可能無法即時更新 🛰️
     </div>
 
-    <main class="flex-1 w-full max-w-md mx-auto flex flex-col px-4 py-8">
+    <main class="yk-menu-page flex-1 w-full mx-auto flex flex-col px-4 py-8">
 
         <!-- 品牌識別與營業狀態 -->
-        <header class="flex flex-col items-center text-center mb-6 animate-[fadeIn_0.4s_ease-out]">
-            <div v-if="brandInfo.logo" class="w-24 h-24 flex items-center justify-center mx-auto mb-3">
+        <header class="yk-menu-brand flex flex-col items-center text-center mb-6 animate-[fadeIn_0.4s_ease-out]">
+            <div v-if="brandInfo.logo" class="yk-menu-logo w-24 h-24 flex items-center justify-center mx-auto mb-3">
                 <img :src="brandInfo.logo" :alt="brandInfo.name" class="w-full h-full object-contain rounded-full shadow-sm">
             </div>
 
@@ -115,7 +144,7 @@
         </section>
 
         <!-- 等候資訊：讓現場客人知道目前狀況，決定要不要排隊點餐 -->
-        <section v-if="shopIsOpen" class="w-full grid grid-cols-3 rounded-2xl bg-amber-50 border border-amber-100 overflow-hidden mb-6 animate-[slideUp_0.3s_ease-out]">
+        <section v-if="shopIsOpen" class="yk-menu-wait w-full grid grid-cols-3 rounded-2xl bg-amber-50 border border-amber-100 overflow-hidden mb-6 animate-[slideUp_0.3s_ease-out]">
             <div class="py-3 px-2 text-center border-r border-amber-100">
                 <p class="text-[11px] font-bold text-amber-600">目前叫號</p>
                 <p class="text-xl font-bold text-amber-900 serif mt-0.5">#{{ currentCallingNumber || '--' }}</p>
@@ -130,16 +159,20 @@
             </div>
         </section>
 
+        <!-- 分類快速跳轉：純瀏覽，沿用原分組 -->
+        <nav v-if="Object.keys(groupedMenu).length" aria-label="菜單分類" class="yk-menu-nav">
+            <a v-for="(items, category) in groupedMenu" :key="'nav-' + category" :href="'#menu-cat-' + encodeURIComponent(category)" class="yk-menu-tab">{{ category }}</a>
+        </nav>
         <!-- 菜單（純瀏覽，不能點餐） -->
         <section class="animate-[slideUp_0.35s_ease-out]">
-            <div v-for="(items, category) in groupedMenu" :key="category" class="mb-8">
+            <div v-for="(items, category) in groupedMenu" :key="category" :id="'menu-cat-' + category" class="yk-menu-category mb-8">
                 <h2 class="text-lg font-bold text-stone-700 mb-4 px-2 border-l-4 border-brick">{{ category }}</h2>
-                <div class="space-y-4">
+                <div class="yk-menu-grid">
                     <div v-for="item in items" :key="item.id"
-                         class="bg-white p-5 rounded-2xl shadow-sm border border-stone-100"
+                         class="yk-menu-card bg-white rounded-2xl border border-stone-100"
                          :class="isSoldOut(item) ? 'opacity-50 grayscale' : ''">
-                        <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.name" loading="lazy" class="w-full max-h-48 object-cover rounded-xl mb-3 border border-stone-100">
-                        <div class="flex justify-between items-start gap-3">
+                        <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.name" loading="lazy" class="yk-menu-photo w-full object-cover">
+                        <div class="yk-menu-card-body flex justify-between items-start gap-3">
                             <div class="flex-1 min-w-0">
                                 <h3 class="text-xl font-bold text-stone-800 serif leading-tight">{{ item.name }}</h3>
                                 <p v-if="item.desc" class="text-sm text-stone-400 mt-2">{{ item.desc }}</p>

@@ -67,6 +67,78 @@
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
         @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
     </style>
+<style id="yk9-entered-shop-layout">
+
+/* Only the entered shop and its shopping dialogs. The brand landing page is untouched. */
+.yk-shop { min-height:0; }
+.yk-shop-head { padding:12px 16px 10px; }
+.yk-shop-head h1 { font-size:clamp(19px,5vw,25px); overflow-wrap:anywhere; }
+.yk-shop-tabs { padding:8px 12px; gap:7px; scrollbar-width:none; }
+.yk-shop-tabs::-webkit-scrollbar { display:none; }
+.yk-shop-tabs > button { font-size:14px; padding:9px 16px; min-height:44px; }
+.yk-shop-scroll { min-height:0; padding:14px 12px 124px; scroll-padding-top:10px; overscroll-behavior:contain; }
+.yk-shop-category { width:100%; max-width:880px; margin:0 auto 24px; scroll-margin-top:4px; }
+.yk-shop-category h2 { font-size:17px; margin-bottom:10px; border-color:var(--color-primary); }
+.yk-shop-grid { display:grid; gap:9px; grid-template-columns:minmax(0,1fr); }
+.yk-shop-item { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; padding:11px; border-radius:14px; box-shadow:0 1px 3px #2925240a; min-width:0; }
+.yk-shop-item:has(.yk-shop-photo) { grid-template-columns:72px minmax(0,1fr) auto; }
+.yk-shop-photo { width:72px; height:72px; border-radius:10px; align-self:start; }
+.yk-shop-info { min-width:0; }
+.yk-shop-name { font-size:16px; overflow-wrap:anywhere; }
+.yk-shop-desc { font-size:13px; line-height:1.5; overflow-wrap:anywhere; white-space:normal; overflow:visible; text-overflow:clip; }
+.yk-shop-price > span:first-child { font-size:17px; }
+.yk-shop-qty { align-items:center; align-self:center; }
+.yk-shop-qty > button,.yk-shop-qty > div { width:40px; height:40px; flex:0 0 auto; }
+.yk-shop-qty > span:not(.material-icons-round) { width:20px; font-size:15px; }
+.yk-shop-bottom { padding-bottom:0; }
+.yk-shop-cart,.yk-shop-order { width:100%; margin-inline:auto; }
+.yk-shop-cart { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px max(12px,env(safe-area-inset-bottom)); border-top:1px solid #e7ded5; }
+.yk-cart-summary { display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap; }
+.yk-cart-summary > div { min-width:0; text-align:left; }
+.yk-cart-summary > div > p:first-child { font-size:11px; line-height:1.2; margin-bottom:3px; color:#78716c; }
+.yk-cart-summary > div:nth-child(2) > p:last-child { font-size:14px; white-space:nowrap; }
+.yk-cart-total { font-size:23px; line-height:1.15; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.yk-cart-actions { flex:0 0 auto; }
+.yk-cart-actions button { min-height:44px; padding:9px 12px; font-size:14px; white-space:nowrap; }
+.yk-shop-order { padding:16px 14px max(16px,env(safe-area-inset-bottom)); max-height:78vh; max-height:78dvh; border-radius:20px 20px 0 0; border-color:#e7ded5; overscroll-behavior:contain; }
+.yk-order-number > div { min-width:0; }
+.yk-order-number h2 { font-size:clamp(34px,10vw,60px); color:var(--color-primary-dark); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.yk-order-number p { font-size:12px; }
+.yk-order-info > div { min-width:0; overflow-wrap:anywhere; }
+.yk-order-info > div > p { line-height:1.45; }
+.yk-order-progress > p { color:#78716c; }
+.yk-order-details > div:first-child { margin-bottom:0; }
+.yk-order-details > div:first-child > span:first-child { color:#57534e; font-size:14px; }
+.yk-shop-modal { padding:18px; padding-bottom:max(18px,env(safe-area-inset-bottom)); max-height:90vh; max-height:90dvh; }
+.yk-shop-modal h3 { font-size:21px; }
+.yk-shop-modal button { min-height:44px; }
+@media(min-width:720px){
+ .yk-shop-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+ .yk-shop-scroll { padding-inline:20px; }
+ .yk-shop-head,.yk-shop-tabs { padding-inline:max(20px,calc((100% - 880px)/2)); }
+ .yk-shop-cart { max-width:880px; padding-inline:20px; }
+ .yk-shop-order { max-width:500px; }
+}
+@media(max-width:390px){
+ .yk-shop-item:has(.yk-shop-photo) { grid-template-columns:60px minmax(0,1fr) auto; }
+ .yk-shop-photo { width:60px; height:60px; }
+ .yk-shop-item { padding:9px; gap:6px; }
+ .yk-shop-qty > button,.yk-shop-qty > div { width:36px; height:36px; }
+ .yk-shop-qty > span:not(.material-icons-round) { width:16px; }
+ .yk-cart-summary { gap:5px; }
+ .yk-shop-cart { padding-inline:9px; gap:6px; }
+ .yk-cart-actions button { padding-inline:8px; font-size:13px; }
+}
+@media(max-width:340px){
+ .yk-shop-item:has(.yk-shop-photo) { grid-template-columns:56px minmax(0,1fr); }
+ .yk-shop-photo { width:56px; height:56px; grid-row:span 2; }
+ .yk-shop-qty { grid-column:-2/-1; justify-self:end; }
+ .yk-shop-item:not(:has(.yk-shop-photo)) .yk-shop-qty { grid-column:auto; }
+ .yk-order-info { grid-template-columns:minmax(0,1fr); }
+ .yk-cart-summary { flex-direction:column; align-items:flex-start; }
+ .yk-cart-summary > div:nth-child(2) > p:first-child { display:none; }
+}
+</style>
 </head>
 <body class="text-stone-700 h-[100dvh] flex flex-col overflow-hidden select-none">
 
@@ -156,9 +228,9 @@
         </div>
     </div>
 
-    <div v-else class="flex-1 flex flex-col h-full overflow-hidden animate-[fadeIn_0.3s_ease-out]">
+    <div v-else class="yk-shop flex-1 flex flex-col h-full overflow-hidden animate-[fadeIn_0.3s_ease-out]">
         
-        <div class="px-6 pt-8 pb-4 bg-[#FDFBF7] z-10 flex-shrink-0 flex justify-between items-center shadow-sm">
+        <div class="yk-shop-head px-6 pt-8 pb-4 bg-[#FDFBF7] z-10 flex-shrink-0 flex justify-between items-center">
             <div @click="hasEnteredShop=false" class="cursor-pointer">
                 <h1 class="text-2xl font-bold text-stone-800 tracking-wide serif flex items-center gap-1">
                     <span class="material-icons-round text-stone-400 text-2xl">arrow_back_ios</span>
@@ -168,29 +240,29 @@
             </div>
         </div>
 
-        <div class="flex-shrink-0 bg-[#FDFBF7] border-b border-stone-200 px-4 py-2.5 flex gap-2 overflow-x-auto nav-scrollbar z-10">
+        <div class="yk-shop-tabs flex-shrink-0 bg-[#FDFBF7] border-b border-stone-200 px-4 py-2.5 flex gap-2 overflow-x-auto nav-scrollbar z-10">
             <button v-for="(items, category) in groupedMenu" :key="'tab-' + category" @click="scrollToCategory(category)" class="flex-shrink-0 px-5 py-2.5 rounded-full text-base font-bold border-2 transition-all" :class="selectedCategory === category ? 'bg-brick text-white border-brick shadow-md' : 'bg-white text-stone-600 border-stone-200'">{{ category }}</button>
         </div>
-        <div class="flex-1 overflow-y-auto px-5 pt-4 pb-64 transition-all duration-500" 
+        <div class="yk-shop-scroll flex-1 overflow-y-auto px-5 pt-4 transition-all duration-500" 
              :class="isWaitingForMeal ? 'opacity-40 pointer-events-none blur-[1px]' : ''">
             
-            <div v-for="(items, category) in groupedMenu" :key="category" :id="'cat-' + category" class="mb-8 scroll-mt-24">
+            <div v-for="(items, category) in groupedMenu" :key="category" :id="'cat-' + category" class="yk-shop-category mb-8">
                 <h2 class="text-lg font-bold text-stone-700 mb-4 px-2 border-l-4 border-brick">{{ category }}</h2>
-                <div class="space-y-4">
+                <div class="yk-shop-grid">
                     <div v-for="item in items" :key="item.id" 
-                         class="flex justify-between items-start bg-white p-5 rounded-2xl shadow-sm border border-stone-100 transition-all"
+                         class="yk-shop-item bg-white border border-stone-100 transition-all"
                          :class="(item.stock !== null && item.stock !== '' && Number(item.stock) <= 0) ? 'opacity-40 grayscale pointer-events-none' : ''">
-                        <div class="flex-1 pr-2">
-                            <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.name" loading="lazy" class="w-full max-h-48 object-cover rounded-xl mb-3 border border-stone-100">
-                            <h3 class="text-xl font-bold text-stone-800 serif leading-tight">{{ item.name }}</h3>
-                            <p v-if="item.desc" class="text-sm text-stone-400 mt-2">{{ item.desc }}</p>
+                        <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.name" loading="lazy" class="yk-shop-photo object-cover">
+                        <div class="yk-shop-info">
+                            <h3 class="yk-shop-name font-bold text-stone-800 leading-tight">{{ item.name }}</h3>
+                            <p v-if="item.desc" class="yk-shop-desc text-sm text-stone-500 mt-1">{{ item.desc }}</p>
                             
-                            <div class="flex items-center gap-2 mt-3">
+                            <div class="yk-shop-price flex flex-wrap items-center gap-2 mt-2">
                                 <span class="text-brick font-bold text-xl">${{ item.price }}</span>
                                 <span v-if="item.stock !== null && item.stock !== '' && Number(item.stock) <= 0" class="text-[11px] bg-stone-200 text-stone-500 px-2 py-0.5 rounded font-bold">今日售完</span>
                             </div>
                         </div>
-                        <div class="flex items-center gap-3 ml-2 self-end mb-1">
+                        <div class="yk-shop-qty flex items-center gap-1 self-end">
                             <template v-if="item.stock === null || item.stock === '' || Number(item.stock) > 0">
                                 <button v-if="getItemCount(item.id) > 0" @click="removeFromCart(item)" class="w-10 h-10 rounded-full border-2 border-stone-200 text-stone-400 flex items-center justify-center text-xl font-bold active:bg-stone-100 transition-colors">-</button>
                                 <span v-if="getItemCount(item.id) > 0" class="font-bold text-stone-800 w-6 text-center text-lg">{{ getItemCount(item.id) }}</span>
@@ -215,26 +287,26 @@
             </div>
         </div>
 
-        <div class="fixed bottom-0 left-0 right-0 z-20 safe-area-bottom">
+        <div class="yk-shop-bottom fixed bottom-0 left-0 right-0 z-20 safe-area-bottom">
             
-            <div v-if="(!myOrder && !trackedNumber) || isAppending" class="bg-white shadow-[0_-5px_20px_rgba(0,0,0,0.05)] rounded-t-3xl p-6">
-                <div class="flex justify-between items-center mb-5">
+            <div v-if="(!myOrder && !trackedNumber) || isAppending" class="yk-shop-cart bg-white shadow-[0_-5px_20px_rgba(0,0,0,0.05)] rounded-t-2xl">
+                <div class="yk-cart-summary">
                     <div>
                         <p class="text-sm text-stone-400 mb-1">{{ isAppending ? '加點總金額' : '總金額' }}</p>
-                        <p class="text-4xl font-bold text-stone-800 serif">${{ cartTotal }}</p>
+                        <p class="yk-cart-total font-bold text-stone-800">${{ cartTotal }}</p>
                     </div>
                     <div class="text-right">
                         <p class="text-sm text-stone-400 mb-1">{{ isAppending ? '新增品項' : '已選品項' }}</p>
                         <p class="text-lg font-bold text-stone-800">{{ cartCount }} 份</p>
                     </div>
                 </div>
-                <div class="flex gap-2">
-                    <button v-if="isAppending" @click="isAppending=false; cart={}" class="px-6 py-4 rounded-xl font-bold text-lg text-stone-500 bg-stone-100 transition-all active:scale-95">取消</button>
-                    <button @click="openConfirmation" :disabled="cartCount===0" class="flex-1 py-4 rounded-xl font-bold text-xl tracking-wide text-white shadow-lg bg-brick disabled:opacity-50 transition-all active:scale-95">{{ isAppending ? '確認加點明細' : '點餐明細' }}</button>
+                <div class="yk-cart-actions flex gap-2">
+                    <button v-if="isAppending" @click="isAppending=false; cart={}" class="yk-cart-cancel rounded-xl font-bold text-stone-500 bg-stone-100 transition-all active:scale-95">取消</button>
+                    <button @click="openConfirmation" :disabled="cartCount===0" class="yk-cart-confirm flex-1 rounded-xl font-bold text-white bg-brick disabled:opacity-50 transition-all active:scale-95">{{ isAppending ? '確認加點明細' : '點餐明細' }}</button>
                 </div>
             </div>
 
-            <div v-else-if="!isAppending" class="bg-white border-t border-brick shadow-[0_-10px_40px_rgba(0,0,0,0.1)] p-6 pb-8 max-h-[70vh] overflow-y-auto transition-transform duration-300">
+            <div v-else-if="!isAppending" class="yk-shop-order bg-white border-t border-brick shadow-[0_-10px_40px_rgba(0,0,0,0.1)] overflow-y-auto transition-transform duration-300">
                 
                 <button
                     @click="confirmPickupAndHome"
@@ -249,9 +321,9 @@
                     <span class="material-icons-round">home</span> 關閉並回首頁
                 </button>
 
-                <div class="flex justify-between items-start mb-6">
+                <div class="yk-order-number flex justify-between items-center mb-4">
                     <div>
-                        <p class="text-sm text-stone-400 uppercase tracking-widest mb-1">YOUR NUMBER</p>
+                        <p class="text-sm text-stone-400 uppercase tracking-widest mb-1">您的取餐號碼</p>
                         <h2 class="text-6xl font-bold text-stone-800 serif">#{{ myOrder?.number || trackedNumber }}</h2>
                     </div>
                     <div class="text-right flex flex-col items-end gap-1.5">
@@ -261,13 +333,13 @@
                     </div>
                 </div>
 
-                <div v-if="myOrder" class="mb-5 rounded-2xl border border-stone-100 bg-white p-4 shadow-sm">
+                <div v-if="myOrder" class="yk-order-progress mb-4 rounded-2xl border border-stone-100 bg-white p-3">
                     <div v-if="myOrder.cancelAllRequested && myOrder.status === 'paid'" class="rounded-xl p-3 text-center mb-4 bg-stone-100 text-stone-600">
                         <span class="material-icons-round text-3xl mb-1">cancel</span>
                         <p class="text-xl font-bold">訂單已取消</p>
                         <p class="text-xs mt-1 opacity-80">店家已取消這筆訂單，正在處理退款，請稍候</p>
                     </div>
-                    <div class="grid gap-3 mb-4" :class="(myOrder && waitSettings.showEstimatedWait && myOrder.estimatedPickupAt && !['done','archived','cancelled'].includes(myOrder.status) && !(myOrder.cancelAllRequested && myOrder.status === 'paid')) ? 'grid-cols-2' : 'grid-cols-1'">
+                    <div class="yk-order-info grid gap-2 mb-4" :class="(myOrder && waitSettings.showEstimatedWait && myOrder.estimatedPickupAt && !['done','archived','cancelled'].includes(myOrder.status) && !(myOrder.cancelAllRequested && myOrder.status === 'paid')) ? 'grid-cols-2' : 'grid-cols-1'">
                         <div v-if="!(myOrder.cancelAllRequested && myOrder.status === 'paid')" class="rounded-xl p-3 text-center flex flex-col justify-center" :class="getStatusPanelClass(myOrder.status)">
                             <span class="material-icons-round text-3xl mb-1">{{ getStatusIcon(myOrder.status) }}</span>
                             <p class="text-lg font-bold leading-tight">{{ getStatusText(myOrder.status) }}</p>
@@ -342,9 +414,9 @@
                     </div>
                 </div>
 
-                <div v-if="myOrder && !myOrderFromNumberTracking" class="bg-stone-50 rounded-2xl p-5 mb-6 border border-stone-100">
+                <div v-if="myOrder && !myOrderFromNumberTracking" class="yk-order-details bg-stone-50 rounded-2xl p-4 mb-4 border border-stone-100">
                     <div class="flex justify-between items-center mb-3 cursor-pointer" @click="showDetails = !showDetails">
-                        <span class="text-xs font-bold text-stone-400 tracking-widest uppercase">Order Details</span>
+                        <span class="text-xs font-bold text-stone-400 tracking-widest uppercase">訂單明細</span>
                         <span class="material-icons-round text-stone-300 text-lg transform transition-transform" :class="showDetails ? 'rotate-180' : ''">expand_more</span>
                     </div>
                     <div v-if="showDetails" class="space-y-4 border-t border-stone-200/60 pt-4 mt-2">
@@ -375,7 +447,7 @@
     </div>
 
     <div v-if="selectedItemForOptions" class="fixed inset-0 bg-black/60 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm" @click.self="selectedItemForOptions=null">
-        <div class="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl p-6 shadow-2xl animate-[slideUp_0.2s_ease-out] max-h-[90vh] flex flex-col">
+        <div class="yk-shop-modal bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl p-6 shadow-2xl animate-[slideUp_0.2s_ease-out] max-h-[90vh] flex flex-col">
             <div class="flex justify-between items-center mb-2 flex-shrink-0">
                 <h3 class="text-2xl font-bold text-stone-800 serif">{{ selectedItemForOptions.name }}</h3>
                 <button @click="selectedItemForOptions=null" class="text-stone-400 p-1"><span class="material-icons-round">close</span></button>
@@ -440,7 +512,7 @@
     </div>
 
     <div v-if="isConfirming" class="fixed inset-0 bg-black/60 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm" @click.self="isConfirming=false">
-        <div class="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl p-6 shadow-2xl animate-[slideUp_0.3s_ease-out] max-h-[90vh] flex flex-col">
+        <div class="yk-shop-modal bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl p-6 shadow-2xl animate-[slideUp_0.3s_ease-out] max-h-[90vh] flex flex-col">
             
             <h3 class="text-2xl font-bold text-stone-800 mb-4 serif text-center border-b border-stone-100 pb-4 flex-shrink-0">{{ isAppending ? '確認加點內容' : '確認餐點內容' }}</h3>
             

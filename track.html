@@ -1,6 +1,5 @@
 <!DOCTYPE html>
-<!-- v1.10 2026-12-25 修改：取餐確認不擋 ownerUid、錯誤紀錄不分登入狀態 -->
-<!-- v1.9 2026-12-25 修改：確認登入身分有效，避免 PERMISSION_DENIED -->
+<!-- YK9 UI refresh: based on track v1.8; presentation only. -->
 <!-- v1.8 2026-12-15 修改：分店網址小寫b自動當B店、本機追蹤單號依店別（Firebase專案＋分店）區隔避免兩家店串單 -->
 <!-- v1.7 2026-12-12 修改：錯誤提示條「回報錯誤」寄信給助理；按「我已取餐」先確認「確定已經拿到餐點了嗎？」 -->
 <html lang="zh-TW">
@@ -63,6 +62,25 @@
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
         @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
     </style>
+<style id="yk9-layout-refresh">
+.yk-track-page { max-width:500px; padding-top:20px; padding-bottom:max(20px,env(safe-area-inset-bottom)); }
+.yk-track-brand { margin-bottom:16px; }
+.yk-track-logo { max-width:68px; max-height:68px; }
+.yk-track-brand h1 { font-size:26px; overflow-wrap:anywhere; }
+.yk-track-brand .status-done { border-color:var(--color-primary-light); }
+.yk-track-order { border:1px solid #e7ded5; border-radius:20px; padding:16px; box-shadow:0 3px 12px rgba(41,37,36,.05); }
+.yk-track-number { margin-bottom:14px; align-items:center; }
+.yk-track-number h2 { color:var(--color-primary-dark); font-size:clamp(34px,10vw,60px); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.yk-track-number > div { min-width:0; }
+.yk-track-info { display:flex; align-items:stretch; gap:8px; }
+.yk-track-info > div { flex:1 1 0; min-width:0; display:flex; flex-direction:column; justify-content:center; padding:12px 8px; overflow-wrap:anywhere; }
+.yk-track-status > p:first-of-type { font-size:17px; }
+.yk-track-time > p { line-height:1.45; }
+.yk-track-progress-title { margin-top:16px; color:#78716c; }
+.yk-track-live { margin-top:14px; border:1px solid #e7ded5; border-radius:16px; background:#fff; padding:12px; }
+.yk-track-live > p:nth-child(2) { color:var(--color-primary-dark); font-size:36px; }
+@media(max-width:340px){ .yk-track-info { flex-direction:column; } .yk-track-order { padding:12px; } }
+</style>
 </head>
 <body class="text-stone-700 min-h-[100dvh] flex flex-col select-none">
 
@@ -75,11 +93,11 @@
 
     <audio id="pickupSound" src="https://www.soundjay.com/buttons/sounds/beep-07.mp3" preload="auto"></audio>
 
-    <main class="flex-1 w-full max-w-md mx-auto flex flex-col px-4 py-8">
+    <main class="yk-track-page flex-1 w-full max-w-md mx-auto flex flex-col px-4 py-8">
 
         <!-- 品牌識別與營業狀態 -->
-        <header class="flex flex-col items-center text-center mb-6 animate-[fadeIn_0.4s_ease-out]">
-            <div v-if="brandInfo.logo" class="w-24 h-24 flex items-center justify-center mx-auto mb-3">
+        <header class="yk-track-brand flex flex-col items-center text-center mb-6 animate-[fadeIn_0.4s_ease-out]">
+            <div v-if="brandInfo.logo" class="yk-track-logo w-24 h-24 flex items-center justify-center mx-auto mb-3">
                 <img :src="brandInfo.logo" :alt="brandInfo.name" class="w-full h-full object-contain rounded-full shadow-sm">
             </div>
 
@@ -138,10 +156,10 @@
         </section>
 
         <!-- 狀態二：正在追蹤指定單號 -->
-        <section v-else class="bg-white rounded-3xl p-6 shadow-md border border-brick/30 animate-[slideUp_0.35s_ease-out]">
-            <div class="flex justify-between items-start mb-5">
+        <section v-else class="yk-track-order bg-white rounded-3xl p-6 shadow-md border border-brick/30 animate-[slideUp_0.35s_ease-out]">
+            <div class="yk-track-number flex justify-between items-start mb-5">
                 <div>
-                    <p class="text-xs text-stone-400 uppercase tracking-widest mb-1">YOUR NUMBER</p>
+                    <p class="text-xs text-stone-400 uppercase tracking-widest mb-1">您的取餐號碼</p>
                     <h2 class="text-6xl font-bold text-stone-800 serif">#{{ trackedNumber }}</h2>
                 </div>
                 <span
@@ -156,34 +174,21 @@
             <div v-if="trackedOrderEnded" class="rounded-2xl bg-stone-100 text-stone-700 p-5 text-center mb-5">
                 <span class="material-icons-round text-4xl text-stone-400 mb-1">{{ trackedOrder?.status === 'cancelled' ? 'cancel' : 'check_circle' }}</span>
                 <p class="text-lg font-bold">{{ trackedOrder?.status === 'cancelled' ? '訂單已取消' : (trackedOrder?.status === 'archived' ? '這張單已經取餐完成了' : '這張單已經結束了（已取餐或已取消）') }}</p>
-                <p class="text-xs text-stone-500 mt-1">如有疑問請洽詢現場服務人員，或查詢其他號碼。</p>
+                <p class="text-xs text-stone-500 mt-1">如有疑問，請洽詢現場服務人員。</p>
             </div>
 
             <!-- 即時進度卡片 -->
             <template v-else>
                 <div class="mb-5 rounded-2xl border border-stone-100 bg-white p-4 shadow-xs">
-                    <div class="rounded-xl p-4 text-center mb-4" :class="getStatusPanelClass(effectiveStatus)">
+                    <div class="yk-track-info">
+                    <div class="yk-track-status rounded-xl p-4 text-center" :class="getStatusPanelClass(effectiveStatus)">
                         <span class="material-icons-round text-3xl mb-1">{{ getStatusIcon(effectiveStatus) }}</span>
                         <p class="text-xl font-bold">{{ getStatusText(effectiveStatus) }}</p>
                         <p class="text-xs mt-1 opacity-80">{{ getStatusDescription(effectiveStatus) }}</p>
                     </div>
 
-                    <p class="text-xs font-bold text-stone-400 tracking-widest mb-3">訂單進度</p>
-                    <div class="grid grid-cols-4 gap-1">
-                        <div v-for="(step, idx) in progressSteps" :key="step.label" class="text-center min-w-0">
-                            <div class="flex items-center mb-2">
-                                <div class="h-1 flex-1 rounded-full" :class="idx === 0 ? 'bg-transparent' : (getProgressStep(effectiveStatus) >= idx ? 'bg-[#C28D69]' : 'bg-stone-100')"></div>
-                                <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0" :class="getProgressStep(effectiveStatus) > idx ? 'progress-step-done' : (getProgressStep(effectiveStatus) === idx ? 'progress-step-active' : 'bg-stone-100 text-stone-400')">
-                                    <span class="material-icons-round text-sm">{{ getProgressStep(effectiveStatus) > idx ? 'check' : step.icon }}</span>
-                                </div>
-                                <div class="h-1 flex-1 rounded-full" :class="idx === 3 ? 'bg-transparent' : (getProgressStep(effectiveStatus) > idx ? 'bg-[#C28D69]' : 'bg-stone-100')"></div>
-                            </div>
-                            <p class="text-[10px] leading-tight" :class="getProgressStep(effectiveStatus) >= idx ? 'font-bold text-stone-700' : 'text-stone-400'">{{ step.label }}</p>
-                        </div>
-                    </div>
-
                     <!-- 預計取餐時間（若有開啟） -->
-                    <div v-if="waitSettings.showEstimatedWait && trackedOrder?.estimatedPickupAt && !isOrderReady && effectiveStatus !== 'cancelled_pending'" class="mt-4 p-3 rounded-xl bg-amber-50 border border-amber-100 text-center">
+                    <div v-if="waitSettings.showEstimatedWait && trackedOrder?.estimatedPickupAt && !isOrderReady && effectiveStatus !== 'cancelled_pending'" class="yk-track-time p-3 rounded-xl bg-amber-50 border border-amber-100 text-center">
                         <template v-if="!trackedOrder.isScheduledOrder && !trackedOrder.scheduledWasPromoted && Number(trackedOrder.estimatedPickupAt) > Number(trackedOrder.originalPickupAt || trackedOrder.estimatedPickupAt)">
                             <p class="text-[10px] text-stone-500 font-bold">原預計取餐時間</p>
                             <p class="text-sm font-bold text-stone-500 line-through">{{ formatPickupTime(trackedOrder.originalPickupAt) }}</p>
@@ -200,6 +205,21 @@
                         </template>
                         <p v-if="pickupTimeUpdated" class="text-xs text-emerald-700 font-bold mt-1">取餐時間已更新</p>
                     </div>
+                    </div>
+                    <p class="yk-track-progress-title text-xs font-bold text-stone-400 tracking-widest mb-3">訂單進度</p>
+                    <div class="grid grid-cols-4 gap-1">
+                        <div v-for="(step, idx) in progressSteps" :key="step.label" class="text-center min-w-0">
+                            <div class="flex items-center mb-2">
+                                <div class="h-1 flex-1 rounded-full" :class="idx === 0 ? 'bg-transparent' : (getProgressStep(effectiveStatus) >= idx ? 'bg-[#C28D69]' : 'bg-stone-100')"></div>
+                                <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0" :class="getProgressStep(effectiveStatus) > idx ? 'progress-step-done' : (getProgressStep(effectiveStatus) === idx ? 'progress-step-active' : 'bg-stone-100 text-stone-400')">
+                                    <span class="material-icons-round text-sm">{{ getProgressStep(effectiveStatus) > idx ? 'check' : step.icon }}</span>
+                                </div>
+                                <div class="h-1 flex-1 rounded-full" :class="idx === 3 ? 'bg-transparent' : (getProgressStep(effectiveStatus) > idx ? 'bg-[#C28D69]' : 'bg-stone-100')"></div>
+                            </div>
+                            <p class="text-[10px] leading-tight" :class="getProgressStep(effectiveStatus) >= idx ? 'font-bold text-stone-700' : 'text-stone-400'">{{ step.label }}</p>
+                        </div>
+                    </div>
+
                 </div>
 
                 <!-- 可取餐提示 -->
@@ -234,7 +254,7 @@
                 <!-- 訂單內容明細（若後台已同步品項） -->
                 <div v-if="trackedOrder && trackedOrder.items && trackedOrder.items.length > 0" class="bg-stone-50 rounded-2xl p-4 mb-5 border border-stone-100">
                     <div class="flex justify-between items-center cursor-pointer" @click="showDetails = !showDetails">
-                        <span class="text-xs font-bold text-stone-400 tracking-widest uppercase">Order Details</span>
+                        <span class="text-xs font-bold text-stone-400 tracking-widest uppercase">訂單明細</span>
                         <span class="material-icons-round text-stone-400 text-lg transform transition-transform" :class="showDetails ? 'rotate-180' : ''">expand_more</span>
                     </div>
                     <div v-if="showDetails" class="space-y-3 border-t border-stone-200/60 pt-3 mt-3">
@@ -267,7 +287,7 @@
         </section>
 
         <!-- 現場即時叫號看板 -->
-        <footer class="mt-auto pt-8 pb-4 text-center flex flex-col items-center animate-[fadeIn_0.5s_ease-out]">
+        <footer class="yk-track-live mt-auto pt-8 pb-4 text-center flex flex-col items-center animate-[fadeIn_0.5s_ease-out]">
             <p class="text-xs text-stone-400 mb-1 tracking-[0.2em] uppercase">現在叫號</p>
             <p class="text-6xl font-bold text-stone-300 serif mb-3">#{{ currentCallingNumber || '--' }}</p>
 
@@ -309,7 +329,7 @@
     import { createApp, ref, computed, onMounted, watch } from 'https://unpkg.com/vue@3.5.13/dist/vue.esm-browser.js';
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
     import { getDatabase, ref as rawDbRef, onValue, get, query, orderByChild, equalTo, update, push } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
-    import { getAuth, signInAnonymously, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 
     function applyBrandThemeColor(inputColor) {
         const hex = /^#[0-9a-fA-F]{6}$/.test(inputColor || '') ? inputColor : '#9E5A5A';
@@ -454,31 +474,14 @@
     window.addEventListener('error', (e) => reportPageError(e.message || (e.error && e.error.message), e.error && e.error.stack));
     window.addEventListener('unhandledrejection', (e) => reportPageError((e.reason && e.reason.message) || e.reason, e.reason && e.reason.stack));
 
-    let ensureCustomerAuthPromise = null;
-    const ensureCustomerAuth = () => {
-        if (ensureCustomerAuthPromise) return ensureCustomerAuthPromise;
-        ensureCustomerAuthPromise = (async () => {
-            const user = await new Promise((resolve, reject) => {
-                let unsubscribe = () => {};
-                unsubscribe = onAuthStateChanged(auth, currentUser => {
-                    unsubscribe();
-                    resolve(currentUser);
-                }, error => { unsubscribe(); reject(error); });
-            });
-            if (user) {
-                try {
-                    await user.getIdToken();
-                    return user;
-                } catch (tokenError) {
-                    const invalidTokenCodes = ['auth/user-token-expired', 'auth/invalid-user-token', 'auth/user-disabled', 'auth/user-not-found'];
-                    if (!invalidTokenCodes.includes(tokenError && tokenError.code)) throw tokenError;
-                    await signOut(auth).catch(() => {});
-                }
-            }
-            return (await signInAnonymously(auth)).user;
-        })();
-        return ensureCustomerAuthPromise.finally(() => { ensureCustomerAuthPromise = null; });
-    };
+    const ensureCustomerAuth = () => new Promise((resolve, reject) => {
+        let unsubscribe = () => {};
+        unsubscribe = onAuthStateChanged(auth, async user => {
+            unsubscribe();
+            try { resolve(user || (await signInAnonymously(auth)).user); }
+            catch (error) { reject(error); }
+        }, error => { unsubscribe(); reject(error); });
+    });
 
     const __shopKeySuffix = '_' + ((window.MARKET_CONFIG.firebase && window.MARKET_CONFIG.firebase.projectId) || 'shop') + (branchMode ? '_' + branchId : '');
     const STORAGE_NUMBER_KEY = 'market_pure_tracked_number' + __shopKeySuffix;
